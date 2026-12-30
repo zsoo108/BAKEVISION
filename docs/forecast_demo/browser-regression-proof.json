@@ -1,0 +1,7 @@
+{
+  "orders": 1,
+  "total_amount": 7000,
+  "quantity": 2,
+  "forecast_unchanged_after_order": true,
+  "existing_server_db_unchanged": true
+}

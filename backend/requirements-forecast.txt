@@ -1,0 +1,5 @@
+# Optional synthetic-sales demo only. Existing base requirements are unchanged.
+lightgbm==4.7.0
+xgboost==3.4.1
+scikit-learn==1.9.1
+joblib==1.6.0

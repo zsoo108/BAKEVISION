@@ -1,0 +1,645 @@
+{
+  "data_type": "synthetic_demo",
+  "data_label": "가상 판매 데이터 기반 데모",
+  "disclaimer": "가상 판매 데이터 기반 데모이며 실제 매장 예측 정확도를 보장하지 않습니다. 판매량은 품절로 가려진 잠재 수요와 다릅니다.",
+  "model_name": "LightGBM",
+  "model_training_end": "2026-10-17",
+  "run_id": "20261116_seed42_v1",
+  "as_of": "2026-11-16",
+  "target_date": "2026-11-17",
+  "system_date": "2026-11-16",
+  "min_as_of": "2026-10-17",
+  "data_start": "2026-07-20",
+  "data_end": "2026-11-16",
+  "data_rows": 960,
+  "sales_csv": "data/forecast_demo/20261116_seed42_v1/sales.csv",
+  "summary": {
+    "predicted_quantity": 358.5962527370114,
+    "recommended_production": 363,
+    "product_count": 8
+  },
+  "catalog": [
+    {
+      "class_id": 0,
+      "name": "베이글"
+    },
+    {
+      "class_id": 1,
+      "name": "크루아상"
+    },
+    {
+      "class_id": 2,
+      "name": "커스터드 크림빵"
+    },
+    {
+      "class_id": 3,
+      "name": "피자빵"
+    },
+    {
+      "class_id": 4,
+      "name": "단팥빵"
+    },
+    {
+      "class_id": 5,
+      "name": "소금빵"
+    },
+    {
+      "class_id": 6,
+      "name": "소보로빵"
+    },
+    {
+      "class_id": 7,
+      "name": "식빵"
+    }
+  ],
+  "products": [
+    {
+      "class_id": 0,
+      "product_name": "베이글",
+      "today_quantity": 40,
+      "predicted_quantity": 42.31984459424348,
+      "recommended_production": 43
+    },
+    {
+      "class_id": 1,
+      "product_name": "크루아상",
+      "today_quantity": 56,
+      "predicted_quantity": 59.322867231228486,
+      "recommended_production": 60
+    },
+    {
+      "class_id": 2,
+      "product_name": "커스터드 크림빵",
+      "today_quantity": 37,
+      "predicted_quantity": 37.38354243809637,
+      "recommended_production": 38
+    },
+    {
+      "class_id": 3,
+      "product_name": "피자빵",
+      "today_quantity": 41,
+      "predicted_quantity": 35.11214482302518,
+      "recommended_production": 36
+    },
+    {
+      "class_id": 4,
+      "product_name": "단팥빵",
+      "today_quantity": 39,
+      "predicted_quantity": 45.655204603005565,
+      "recommended_production": 46
+    },
+    {
+      "class_id": 5,
+      "product_name": "소금빵",
+      "today_quantity": 62,
+      "predicted_quantity": 62.632716614883506,
+      "recommended_production": 63
+    },
+    {
+      "class_id": 6,
+      "product_name": "소보로빵",
+      "today_quantity": 53,
+      "predicted_quantity": 47.94750313053194,
+      "recommended_production": 48
+    },
+    {
+      "class_id": 7,
+      "product_name": "식빵",
+      "today_quantity": 31,
+      "predicted_quantity": 28.222429301996893,
+      "recommended_production": 29
+    }
+  ],
+  "metrics": [
+    {
+      "model": "Baseline",
+      "validation": {
+        "n": 120,
+        "mae": 5.167857142857143,
+        "rmse": 7.0140408259064895,
+        "wape_percent": 11.236507648901197
+      },
+      "test": {
+        "n": 120,
+        "mae": 5.791666666666667,
+        "rmse": 7.431901726025857,
+        "wape_percent": 12.379764873530458
+      }
+    },
+    {
+      "model": "LightGBM",
+      "validation": {
+        "n": 120,
+        "mae": 3.5997079087950095,
+        "rmse": 4.51515164933648,
+        "wape_percent": 7.826869886852711
+      },
+      "test": {
+        "n": 120,
+        "mae": 4.189732668874104,
+        "rmse": 5.291242214934223,
+        "wape_percent": 8.955609552278098
+      }
+    },
+    {
+      "model": "XGBoost",
+      "validation": {
+        "n": 120,
+        "mae": 3.64195032119751,
+        "rmse": 4.633372156629813,
+        "wape_percent": 7.918717857287573
+      },
+      "test": {
+        "n": 120,
+        "mae": 4.227331256866455,
+        "rmse": 5.325882308428815,
+        "wape_percent": 9.035977036408525
+      }
+    }
+  ],
+  "selection_criterion": "validation WAPE, then MAE",
+  "per_product_metrics": [
+    {
+      "model": "Baseline",
+      "split": "validation",
+      "class_id": 0,
+      "product_name": "베이글",
+      "n": 15,
+      "mae": 3.6857142857,
+      "rmse": 4.6702124527,
+      "wape_percent": 9.1230551627
+    },
+    {
+      "model": "Baseline",
+      "split": "validation",
+      "class_id": 1,
+      "product_name": "크루아상",
+      "n": 15,
+      "mae": 7.8380952381,
+      "rmse": 9.8184194524,
+      "wape_percent": 12.6285100506
+    },
+    {
+      "model": "Baseline",
+      "split": "validation",
+      "class_id": 2,
+      "product_name": "커스터드 크림빵",
+      "n": 15,
+      "mae": 4.6285714286,
+      "rmse": 5.6944895192,
+      "wape_percent": 12.3100303951
+    },
+    {
+      "model": "Baseline",
+      "split": "validation",
+      "class_id": 3,
+      "product_name": "피자빵",
+      "n": 15,
+      "mae": 3.980952381,
+      "rmse": 4.6475800154,
+      "wape_percent": 11.9667907243
+    },
+    {
+      "model": "Baseline",
+      "split": "validation",
+      "class_id": 4,
+      "product_name": "단팥빵",
+      "n": 15,
+      "mae": 5.2285714286,
+      "rmse": 7.1085844434,
+      "wape_percent": 11.8831168831
+    },
+    {
+      "model": "Baseline",
+      "split": "validation",
+      "class_id": 5,
+      "product_name": "소금빵",
+      "n": 15,
+      "mae": 9.219047619,
+      "rmse": 11.5241243562,
+      "wape_percent": 13.7188208617
+    },
+    {
+      "model": "Baseline",
+      "split": "validation",
+      "class_id": 6,
+      "product_name": "소보로빵",
+      "n": 15,
+      "mae": 4.6857142857,
+      "rmse": 5.6450568347,
+      "wape_percent": 8.896925859
+    },
+    {
+      "model": "Baseline",
+      "split": "validation",
+      "class_id": 7,
+      "product_name": "식빵",
+      "n": 15,
+      "mae": 2.0761904762,
+      "rmse": 2.4760073192,
+      "wape_percent": 6.7555004648
+    },
+    {
+      "model": "Baseline",
+      "split": "test",
+      "class_id": 0,
+      "product_name": "베이글",
+      "n": 15,
+      "mae": 4.0666666667,
+      "rmse": 5.0295724112,
+      "wape_percent": 9.7133757962
+    },
+    {
+      "model": "Baseline",
+      "split": "test",
+      "class_id": 1,
+      "product_name": "크루아상",
+      "n": 15,
+      "mae": 7.4,
+      "rmse": 8.630668304,
+      "wape_percent": 12.0260021668
+    },
+    {
+      "model": "Baseline",
+      "split": "test",
+      "class_id": 2,
+      "product_name": "커스터드 크림빵",
+      "n": 15,
+      "mae": 3.8285714286,
+      "rmse": 4.6146763803,
+      "wape_percent": 10.03996004
+    },
+    {
+      "model": "Baseline",
+      "split": "test",
+      "class_id": 3,
+      "product_name": "피자빵",
+      "n": 15,
+      "mae": 3.5523809524,
+      "rmse": 4.4582721402,
+      "wape_percent": 10.2472527473
+    },
+    {
+      "model": "Baseline",
+      "split": "test",
+      "class_id": 4,
+      "product_name": "단팥빵",
+      "n": 15,
+      "mae": 5.819047619,
+      "rmse": 6.4270897763,
+      "wape_percent": 12.76106934
+    },
+    {
+      "model": "Baseline",
+      "split": "test",
+      "class_id": 5,
+      "product_name": "소금빵",
+      "n": 15,
+      "mae": 9.4380952381,
+      "rmse": 11.0335912583,
+      "wape_percent": 13.784949228
+    },
+    {
+      "model": "Baseline",
+      "split": "test",
+      "class_id": 6,
+      "product_name": "소보로빵",
+      "n": 15,
+      "mae": 8.180952381,
+      "rmse": 10.2823407166,
+      "wape_percent": 14.7316069285
+    },
+    {
+      "model": "Baseline",
+      "split": "test",
+      "class_id": 7,
+      "product_name": "식빵",
+      "n": 15,
+      "mae": 4.0476190476,
+      "rmse": 5.6687471171,
+      "wape_percent": 14.218802275
+    },
+    {
+      "model": "LightGBM",
+      "split": "validation",
+      "class_id": 0,
+      "product_name": "베이글",
+      "n": 15,
+      "mae": 3.5108054093,
+      "rmse": 4.0603645346,
+      "wape_percent": 8.6901123993
+    },
+    {
+      "model": "LightGBM",
+      "split": "validation",
+      "class_id": 1,
+      "product_name": "크루아상",
+      "n": 15,
+      "mae": 3.4944473337,
+      "rmse": 4.2778623728,
+      "wape_percent": 5.6301514506
+    },
+    {
+      "model": "LightGBM",
+      "split": "validation",
+      "class_id": 2,
+      "product_name": "커스터드 크림빵",
+      "n": 15,
+      "mae": 3.1557949767,
+      "rmse": 3.9650651891,
+      "wape_percent": 8.3930717466
+    },
+    {
+      "model": "LightGBM",
+      "split": "validation",
+      "class_id": 3,
+      "product_name": "피자빵",
+      "n": 15,
+      "mae": 3.0151750861,
+      "rmse": 3.7109099452,
+      "wape_percent": 9.0636525634
+    },
+    {
+      "model": "LightGBM",
+      "split": "validation",
+      "class_id": 4,
+      "product_name": "단팥빵",
+      "n": 15,
+      "mae": 4.1006442384,
+      "rmse": 4.860310596,
+      "wape_percent": 9.3196459964
+    },
+    {
+      "model": "LightGBM",
+      "split": "validation",
+      "class_id": 5,
+      "product_name": "소금빵",
+      "n": 15,
+      "mae": 5.309521498,
+      "rmse": 6.667219048,
+      "wape_percent": 7.9010736577
+    },
+    {
+      "model": "LightGBM",
+      "split": "validation",
+      "class_id": 6,
+      "product_name": "소보로빵",
+      "n": 15,
+      "mae": 3.7575422909,
+      "rmse": 4.7610506572,
+      "wape_percent": 7.1345739701
+    },
+    {
+      "model": "LightGBM",
+      "split": "validation",
+      "class_id": 7,
+      "product_name": "식빵",
+      "n": 15,
+      "mae": 2.4537324373,
+      "rmse": 2.8410318263,
+      "wape_percent": 7.9839450236
+    },
+    {
+      "model": "LightGBM",
+      "split": "test",
+      "class_id": 0,
+      "product_name": "베이글",
+      "n": 15,
+      "mae": 3.2674841049,
+      "rmse": 3.9611755669,
+      "wape_percent": 7.8045002506
+    },
+    {
+      "model": "LightGBM",
+      "split": "test",
+      "class_id": 1,
+      "product_name": "크루아상",
+      "n": 15,
+      "mae": 6.2136810064,
+      "rmse": 7.224530176,
+      "wape_percent": 10.0980731415
+    },
+    {
+      "model": "LightGBM",
+      "split": "test",
+      "class_id": 2,
+      "product_name": "커스터드 크림빵",
+      "n": 15,
+      "mae": 2.8536876255,
+      "rmse": 3.801150331,
+      "wape_percent": 7.4834465703
+    },
+    {
+      "model": "LightGBM",
+      "split": "test",
+      "class_id": 3,
+      "product_name": "피자빵",
+      "n": 15,
+      "mae": 2.5393441889,
+      "rmse": 3.2315943983,
+      "wape_percent": 7.3250313143
+    },
+    {
+      "model": "LightGBM",
+      "split": "test",
+      "class_id": 4,
+      "product_name": "단팥빵",
+      "n": 15,
+      "mae": 5.6504918198,
+      "rmse": 6.5881358447,
+      "wape_percent": 12.3914294294
+    },
+    {
+      "model": "LightGBM",
+      "split": "test",
+      "class_id": 5,
+      "product_name": "소금빵",
+      "n": 15,
+      "mae": 4.6506491148,
+      "rmse": 5.768933768,
+      "wape_percent": 6.7925741696
+    },
+    {
+      "model": "LightGBM",
+      "split": "test",
+      "class_id": 6,
+      "product_name": "소보로빵",
+      "n": 15,
+      "mae": 5.1320860418,
+      "rmse": 5.9815897058,
+      "wape_percent": 9.2414514557
+    },
+    {
+      "model": "LightGBM",
+      "split": "test",
+      "class_id": 7,
+      "product_name": "식빵",
+      "n": 15,
+      "mae": 3.2104374489,
+      "rmse": 4.3287080002,
+      "wape_percent": 11.27788331
+    },
+    {
+      "model": "XGBoost",
+      "split": "validation",
+      "class_id": 0,
+      "product_name": "베이글",
+      "n": 15,
+      "mae": 3.2827293396,
+      "rmse": 3.7860983688,
+      "wape_percent": 8.1255676723
+    },
+    {
+      "model": "XGBoost",
+      "split": "validation",
+      "class_id": 1,
+      "product_name": "크루아상",
+      "n": 15,
+      "mae": 3.722840627,
+      "rmse": 5.0052317928,
+      "wape_percent": 5.9981320522
+    },
+    {
+      "model": "XGBoost",
+      "split": "validation",
+      "class_id": 2,
+      "product_name": "커스터드 크림빵",
+      "n": 15,
+      "mae": 2.9705355326,
+      "rmse": 3.7518762485,
+      "wape_percent": 7.9003604591
+    },
+    {
+      "model": "XGBoost",
+      "split": "validation",
+      "class_id": 3,
+      "product_name": "피자빵",
+      "n": 15,
+      "mae": 2.9303291321,
+      "rmse": 3.7102170337,
+      "wape_percent": 8.8086046055
+    },
+    {
+      "model": "XGBoost",
+      "split": "validation",
+      "class_id": 4,
+      "product_name": "단팥빵",
+      "n": 15,
+      "mae": 4.1526313782,
+      "rmse": 4.8941601432,
+      "wape_percent": 9.4377985868
+    },
+    {
+      "model": "XGBoost",
+      "split": "validation",
+      "class_id": 5,
+      "product_name": "소금빵",
+      "n": 15,
+      "mae": 5.8793800354,
+      "rmse": 7.0507178118,
+      "wape_percent": 8.7490774336
+    },
+    {
+      "model": "XGBoost",
+      "split": "validation",
+      "class_id": 6,
+      "product_name": "소보로빵",
+      "n": 15,
+      "mae": 3.7158281962,
+      "rmse": 4.7104259798,
+      "wape_percent": 7.0553699928
+    },
+    {
+      "model": "XGBoost",
+      "split": "validation",
+      "class_id": 7,
+      "product_name": "식빵",
+      "n": 15,
+      "mae": 2.4813283285,
+      "rmse": 2.9431938903,
+      "wape_percent": 8.0737364266
+    },
+    {
+      "model": "XGBoost",
+      "split": "test",
+      "class_id": 0,
+      "product_name": "베이글",
+      "n": 15,
+      "mae": 3.2559064229,
+      "rmse": 3.9137625227,
+      "wape_percent": 7.7768465516
+    },
+    {
+      "model": "XGBoost",
+      "split": "test",
+      "class_id": 1,
+      "product_name": "크루아상",
+      "n": 15,
+      "mae": 6.1731119792,
+      "rmse": 7.2876125362,
+      "wape_percent": 10.0321429781
+    },
+    {
+      "model": "XGBoost",
+      "split": "test",
+      "class_id": 2,
+      "product_name": "커스터드 크림빵",
+      "n": 15,
+      "mae": 3.0391011556,
+      "rmse": 3.8817075082,
+      "wape_percent": 7.9696708626
+    },
+    {
+      "model": "XGBoost",
+      "split": "test",
+      "class_id": 3,
+      "product_name": "피자빵",
+      "n": 15,
+      "mae": 2.567109553,
+      "rmse": 3.1528889166,
+      "wape_percent": 7.4051237106
+    },
+    {
+      "model": "XGBoost",
+      "split": "test",
+      "class_id": 4,
+      "product_name": "단팥빵",
+      "n": 15,
+      "mae": 5.7843584696,
+      "rmse": 6.6763911245,
+      "wape_percent": 12.684996644
+    },
+    {
+      "model": "XGBoost",
+      "split": "test",
+      "class_id": 5,
+      "product_name": "소금빵",
+      "n": 15,
+      "mae": 4.2470817566,
+      "rmse": 5.5091700423,
+      "wape_percent": 6.2031379113
+    },
+    {
+      "model": "XGBoost",
+      "split": "test",
+      "class_id": 6,
+      "product_name": "소보로빵",
+      "n": 15,
+      "mae": 5.4574554443,
+      "rmse": 6.3937165983,
+      "wape_percent": 9.8273507401
+    },
+    {
+      "model": "XGBoost",
+      "split": "test",
+      "class_id": 7,
+      "product_name": "식빵",
+      "n": 15,
+      "mae": 3.2945252736,
+      "rmse": 4.2047852147,
+      "wape_percent": 11.573273795
+    }
+  ],
+  "production_rule": "max(0, ceil(predicted_quantity))",
+  "inventory_policy": "당일 생산·당일 판매, 이월 재고 미고려"
+}

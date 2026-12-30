@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "reviewed_at": "2026-11-16",
+  "status": "DRAFT_NOT_READY",
+  "runtime_class_count": 8,
+  "proposed_class_count": 20,
+  "classes": [
+    {
+      "class_id": 0,
+      "name": "bagel",
+      "display_name": "베이글",
+      "status": "existing_id_locked",
+      "price_confirmed": true,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 1,
+      "name": "croissant",
+      "display_name": "크루아상",
+      "status": "existing_id_locked",
+      "price_confirmed": true,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 2,
+      "name": "custardcreambread",
+      "display_name": "커스터드 크림빵",
+      "status": "existing_id_locked",
+      "price_confirmed": true,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 3,
+      "name": "pizzabread",
+      "display_name": "피자빵",
+      "status": "existing_id_locked",
+      "price_confirmed": true,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 4,
+      "name": "redbeanbread",
+      "display_name": "단팥빵",
+      "status": "existing_id_locked",
+      "price_confirmed": true,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 5,
+      "name": "saltbread",
+      "display_name": "소금빵",
+      "status": "existing_id_locked",
+      "price_confirmed": true,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 6,
+      "name": "soboro",
+      "display_name": "소보로빵",
+      "status": "existing_id_locked",
+      "price_confirmed": true,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 7,
+      "name": "whitebread",
+      "display_name": "식빵",
+      "status": "existing_id_locked",
+      "price_confirmed": true,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 8,
+      "name": "chocolate_muffin",
+      "display_name": "초코머핀",
+      "status": "candidate_not_final",
+      "price_confirmed": false,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 9,
+      "name": "sausage_bread",
+      "display_name": "소시지빵",
+      "status": "candidate_not_final",
+      "price_confirmed": false,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 10,
+      "name": "almond_bread",
+      "display_name": "아몬드빵",
+      "status": "candidate_not_final",
+      "price_confirmed": false,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 11,
+      "name": "pain_au_chocolat",
+      "display_name": "뺑오쇼콜라",
+      "status": "candidate_not_final",
+      "price_confirmed": false,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 12,
+      "name": "cinnamon_roll",
+      "display_name": "시나몬롤",
+      "status": "candidate_not_final",
+      "price_confirmed": false,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 13,
+      "name": "melon_bread",
+      "display_name": "멜론빵",
+      "status": "candidate_not_final",
+      "price_confirmed": false,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 14,
+      "name": "garlic_bread",
+      "display_name": "마늘빵",
+      "status": "candidate_not_final",
+      "price_confirmed": false,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 15,
+      "name": "cheese_bread",
+      "display_name": "치즈빵",
+      "status": "candidate_not_final",
+      "price_confirmed": false,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 16,
+      "name": "twisted_donut",
+      "display_name": "꽈배기",
+      "status": "candidate_not_final",
+      "price_confirmed": false,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 17,
+      "name": "egg_tart",
+      "display_name": "에그타르트",
+      "status": "candidate_not_final",
+      "price_confirmed": false,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 18,
+      "name": "cream_donut",
+      "display_name": "크림도넛",
+      "status": "candidate_not_final",
+      "price_confirmed": false,
+      "approved_for_training": false
+    },
+    {
+      "class_id": 19,
+      "name": "pretzel",
+      "display_name": "프레첼",
+      "status": "candidate_not_final",
+      "price_confirmed": false,
+      "approved_for_training": false
+    }
+  ],
+  "notes": [
+    "기존 ID 0~7은 고정한다.",
+    "신규 ID 8~19는 예약된 후보이며 시각 구분·데이터·SKU 승인 전 확정하지 않는다.",
+    "이 파일은 앱 설정이 아니며 현재 POS는 8종 모델을 사용한다."
+  ]
+}
+

@@ -1,0 +1,32 @@
+const fs=require('fs');
+(async()=>{
+const target=(await (await fetch('http://127.0.0.1:9334/json/list')).json()).find(t=>t.type==='page');if(!target)throw Error('No browser page');
+const ws=new WebSocket(target.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j});let seq=0;const pending=new Map(),errors=[];ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(m.error):p.resolve(m.result)}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text)};
+const send=(method,params={})=>new Promise((resolve,reject)=>{let id=++seq;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}))});
+async function ev(expression){let r=await send('Runtime.evaluate',{expression:'(async()=>eval('+JSON.stringify(expression)+'))()',returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result?.value}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));async function wait(expr){for(let i=0;i<60;i++){if(await ev(expr))return;await sleep(100)}throw Error('Timeout '+expr)}
+const checks={};function check(k,v){checks[k]=Boolean(v);if(!v)throw Error(k)}
+await send('Runtime.enable');await send('Page.enable');await send('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});await wait("typeof catalog!=='undefined' && catalog?.samples?.length===12 && document.querySelectorAll('.card').length===12");
+await wait("[...document.querySelectorAll('#gallery img')].every(i=>i.complete&&i.naturalWidth>0)");check('12_images_loaded',true);check('20_class_options',await ev("document.querySelectorAll('#box-class option').length===20"));
+await ev("document.querySelector('[data-id=commons_c8_69437451]').click()");await wait("document.getElementById('image').complete&&document.getElementById('image').naturalWidth>0");check('existing_box_matches_baseline',await ev("work.boxes.length===1 && Math.abs(Number(document.querySelector('#overlay rect').getAttribute('x'))-(work.boxes[0].x-work.boxes[0].w/2))<1e-9"));
+check('reason_visible',await ev("document.getElementById('recheck-reason').textContent.length>10"));
+await ev("let el=document.querySelector('[data-key=class_id]');el.value='19';el.dispatchEvent(new Event('change',{bubbles:true}))");check('class_change',await ev('work.boxes[0].class_id===19'));
+// Draw via actual browser mouse events at normalized coordinates in the SVG.
+await ev("document.getElementById('mode-draw').click();document.getElementById('stage').scrollIntoView({block:'center'})");
+let rect=await ev("(()=>{let r=document.getElementById('overlay').getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}})()");
+async function drag(x1,y1,x2,y2){await send('Input.dispatchMouseEvent',{type:'mousePressed',x:x1,y:y1,button:'left',clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:x2,y:y2,button:'left',buttons:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:x2,y:y2,button:'left',clickCount:1})}
+await drag(rect.x+.1*rect.w,rect.y+.1*rect.h,rect.x+.25*rect.w,rect.y+.25*rect.h);check('draw_box_mouse',await ev('work.boxes.length===2'));
+await ev("document.getElementById('mode-move').click()");let before=await ev('JSON.stringify(work.boxes[1])');await drag(rect.x+.17*rect.w,rect.y+.17*rect.h,rect.x+.22*rect.w,rect.y+.22*rect.h);check('move_box_mouse',await ev('JSON.stringify(work.boxes[1])')!==before);
+let b=await ev('work.boxes[1]');await drag(rect.x+(b.x+b.w/2)*rect.w,rect.y+(b.y+b.h/2)*rect.h,rect.x+(b.x+b.w/2+.04)*rect.w,rect.y+(b.y+b.h/2+.04)*rect.h);check('resize_box_mouse',await ev('work.boxes[1].w')>b.w+.02);
+await ev("document.getElementById('delete-box').click()");check('delete_box',await ev('work.boxes.length===1'));
+await ev("let d=document.getElementById('decision');d.value='hold';d.dispatchEvent(new Event('change'));let n=document.getElementById('note');n.value='TEST ONLY isolated browser save/reload';n.dispatchEvent(new Event('input'));document.querySelector('[data-check=image_seen]').click();document.querySelector('[data-check=labels_seen]').click();document.querySelector('[data-check=recheck_done]').click();document.getElementById('save').click()");await wait('!busy && !dirty && state.revision>0');check('saved_completion',await ev('work.checks.recheck_done===true'));
+await ev("let f=document.getElementById('completion-filter');f.value='done';f.dispatchEvent(new Event('change'))");check('completed_filter',await ev("document.querySelectorAll('.card').length===1"));
+await send('Page.reload');await wait("typeof work!=='undefined' && work && !busy && state.revision>0");await ev("document.querySelector('[data-id=commons_c8_69437451]').click()");check('reload_persists_class_note_completion',await ev("work.boxes[0].class_id===19&&work.note==='TEST ONLY isolated browser save/reload'&&work.checks.recheck_done"));
+await ev("let n=document.getElementById('note');n.value+=' changed';n.dispatchEvent(new Event('input'))");check('edits_invalidate_completion',await ev('!work.checks.recheck_done'));
+await ev("dirty=false;document.getElementById('reload').click()");await wait('!busy && !dirty');await send('Page.reload');await wait("typeof work!=='undefined'&&work&&document.querySelectorAll('.card').length===12");
+await send('Emulation.setDeviceMetricsOverride',{width:1000,height:900,deviceScaleFactor:1,mobile:false});await sleep(150);
+check('responsive_overlay_aligned',await ev("(()=>{let a=document.getElementById('image').getBoundingClientRect(),b=document.getElementById('overlay').getBoundingClientRect();return Math.abs(a.width-b.width)<1&&Math.abs(a.height-b.height)<1})()"));
+await send('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});await sleep(150);const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync('tools/bread_recheck/browser_test.png',Buffer.from(shot.data,'base64'));
+check('no_runtime_exceptions',errors.length===0);fs.writeFileSync('tools/bread_recheck/browser_tests.json',JSON.stringify({checks,all_passed:Object.values(checks).every(Boolean),browser:'Edge headless actual browser via CDP',isolated_url:'http://127.0.0.1:8768/',production_reviews_touched:false,errors},null,2));console.log(JSON.stringify(checks,null,2));
+ws.close();
+})().catch(e=>{console.error(e);process.exit(1)});

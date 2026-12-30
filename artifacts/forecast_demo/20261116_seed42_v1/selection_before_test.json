@@ -1,0 +1,24 @@
+{
+  "selected_model": "LightGBM",
+  "criterion": "validation WAPE, then MAE",
+  "validation": {
+    "Baseline": {
+      "n": 120,
+      "mae": 5.167857142857143,
+      "rmse": 7.0140408259064895,
+      "wape_percent": 11.236507648901197
+    },
+    "LightGBM": {
+      "n": 120,
+      "mae": 3.5997079087950095,
+      "rmse": 4.51515164933648,
+      "wape_percent": 7.826869886852711
+    },
+    "XGBoost": {
+      "n": 120,
+      "mae": 3.64195032119751,
+      "rmse": 4.633372156629813,
+      "wape_percent": 7.918717857287573
+    }
+  }
+}

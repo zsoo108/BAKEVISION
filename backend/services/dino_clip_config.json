@@ -1,0 +1,115 @@
+{
+  "detector": "IDEA-Research/grounding-dino-tiny",
+  "classifier": "openai/clip-vit-base-patch32",
+  "box_threshold": 0.2,
+  "text_threshold": 0.2,
+  "nms_iou": 0.4,
+  "max_area_ratio": 0.2,
+  "min_relative_area": 0.15,
+  "dino_prompt": "bread. bread roll. pastry. croissant. bagel. bun. custard bread. pizza bread. salt bread. red bean bun. streusel bread. sandwich loaf. chocolate muffin. muffin.  chocolate chip muffin.",
+  "clip_prompt_sets": {
+    "bagel": [
+      "a photo of a plain round bagel with a hole",
+      "a golden baked bagel with a hole in the center",
+      "a plain bagel on a bakery tray"
+    ],
+    "croissant": [
+      "a photo of a flaky golden croissant",
+      "a buttery crescent shaped croissant",
+      "a laminated French croissant on a bakery tray"
+    ],
+    "custardcreambread": [
+      "a Korean custard cream bun with yellow cream in the center",
+      "a round sweet bread with visible yellow vanilla custard filling",
+      "a golden bakery bun topped with bright yellow custard cream"
+    ],
+    "pizzabread": [
+      "a Korean pizza bread topped with sausage and melted cheese",
+      "a savory bread topped with tomato sauce and cheese",
+      "a sausage pizza bun with cheese and herbs"
+    ],
+    "redbeanbread": [
+      "a Korean sweet red bean bun with black sesame seeds on top",
+      "a round glossy bread filled with sweet red bean paste",
+      "a Korean anpan bread topped with black sesame seeds"
+    ],
+    "saltbread": [
+      "a Korean salt bread roll topped with coarse salt",
+      "a golden elongated salted butter bread roll",
+      "a crescent shaped Korean shio pan with salt flakes"
+    ],
+    "soboro": [
+      "a Korean soboro bread with a crumbly cookie topping",
+      "a round streusel bread covered in golden crumbs",
+      "a Korean peanut streusel bread bun"
+    ],
+    "whitebread": [
+      "a photo of a soft white sandwich bread loaf",
+      "a rectangular loaf of fluffy white milk bread",
+      "a Korean white bread loaf with a golden crust"
+    ],
+    "chocolatemuffin": [
+      "a dark chocolate muffin in a paper baking cup",
+      "a chocolate muffin dusted with white powdered sugar",
+      "a chocolate chip muffin with a domed top"
+    ]
+  },
+  "clip_extra_prompt_sets": {
+    "sausagebread": [
+      "sausage bread roll",
+      "a baked bun wrapped around a whole sausage",
+      "an elongated hot dog bun with the sausage exposed"
+    ],
+    "almondbread": [
+      "almond bread",
+      "a baked pastry topped with sliced almonds",
+      "a golden bakery pastry covered in flaked almonds"
+    ],
+    "painauchocolat": [
+      "pain au chocolat",
+      "a rectangular laminated pastry with chocolate sticks",
+      "a chocolate-filled rectangular French pastry with flaky layers"
+    ],
+    "cinnamonroll": [
+      "cinnamon roll",
+      "a round pastry with a visible spiral of cinnamon",
+      "a spiral cinnamon bun with concentric layers of dough"
+    ],
+    "melonbread": [
+      "Japanese melon pan",
+      "a round Japanese melon bun with a crosshatched cookie crust",
+      "a golden melon pan with a scored diamond grid"
+    ],
+    "garlicbread": [
+      "garlic bread",
+      "toasted bread with garlic butter and chopped green herbs",
+      "golden baked garlic toast with parsley"
+    ],
+    "cheesebread": [
+      "cheese bread",
+      "a baked bread roll with melted cheese on top",
+      "a golden cheese bun with browned cheese and no tomato topping"
+    ],
+    "twisteddonut": [
+      "Korean twisted doughnut",
+      "a twisted fried doughnut coated in granulated sugar",
+      "an elongated braided Korean kkwabaegi doughnut"
+    ],
+    "eggtart": [
+      "egg tart",
+      "a small egg custard tart in a fluted pastry shell",
+      "a round Portuguese tart with a yellow custard center and browned spots"
+    ],
+    "creamdonut": [
+      "cream filled doughnut",
+      "a round fried doughnut filled with whipped cream",
+      "a cream doughnut with a sugared fried shell and white cream filling"
+    ],
+    "pretzel": [
+      "soft pretzel",
+      "a twisted knot-shaped bread pretzel with coarse salt",
+      "a brown soft pretzel with three openings"
+    ]
+  },
+  "score_gap_review_threshold": 0.05
+}

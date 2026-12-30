@@ -1,0 +1,3 @@
+import subprocess
+from pathlib import Path
+O=Path('tools/bread_recheck').resolve();f=(O/'chrome_retry.log').open('w');p=subprocess.Popen([r'C:\Program Files\Google\Chrome\Application\chrome.exe','--headless=new','--disable-crashpad-for-testing','--disable-crash-reporter','--disable-breakpad','--disable-gpu','--disable-background-networking','--disable-sync','--no-first-run','--no-default-browser-check','--remote-debugging-port=9334','--user-data-dir='+str(O/'chrome_retry_profile'),'http://127.0.0.1:8768/'],stdout=f,stderr=f,creationflags=subprocess.CREATE_NO_WINDOW);print('chrome',p.pid,flush=True);print('exit',p.wait(),flush=True)

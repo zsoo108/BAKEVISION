@@ -1,0 +1,1 @@
+Copy actual tray JPG, PNG or WebP photos here.

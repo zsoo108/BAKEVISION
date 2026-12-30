@@ -1,0 +1,223 @@
+"""Opt-in photo analysis. Checkpoints must already exist on disk."""
+import base64
+import io
+import json
+import logging
+import os
+import threading
+import warnings
+from decimal import Decimal
+from math import ceil, floor
+from pathlib import Path
+from time import perf_counter
+
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+from backend.database.store import DomainError
+
+PIL_OPEN = Image.open
+CONFIG = json.loads(Path(__file__).with_name('dino_clip_config.json').read_text(encoding='utf-8'))
+TRIAL_CONFIG = {**CONFIG, 'box_threshold': 0.15, 'max_area_ratio': 0.30, 'nms_iou': 0.55}
+STAFF_REVIEW_CONFIDENCE = 0.20
+CLASS_IDS = {name: index for index, name in enumerate((
+    'bagel', 'croissant', 'custardcreambread', 'pizzabread', 'redbeanbread',
+    'saltbread', 'soboro', 'whitebread', 'chocolatemuffin',
+))}
+CLASS_ALIASES = {'chocolate_muffin': 'chocolatemuffin'}
+
+
+def photo_clip_configuration():
+    catalog_path = Path(__file__).resolve().parents[2] / 'data/bread20_preparation/classes.json'
+    classes = json.loads(catalog_path.read_text(encoding='utf-8-sig'))['classes']
+    class_ids = {row['name'].replace('_', ''): row['class_id'] for row in classes}
+    prompts = {**CONFIG['clip_prompt_sets'], **CONFIG['clip_extra_prompt_sets']}
+    if set(prompts) != set(class_ids) or sorted(class_ids.values()) != list(range(20)):
+        raise ValueError('Photo CLIP prompts must match the 20-class catalog.')
+    return prompts, class_ids
+
+
+def filter_detection_boxes(boxes, scores, width, height, nms, counts=None, *, config=CONFIG):
+    boxes = boxes.clone()
+    boxes[:, 0::2].clamp_(0, width)
+    boxes[:, 1::2].clamp_(0, height)
+    box_width = boxes[:, 2] - boxes[:, 0]
+    box_height = boxes[:, 3] - boxes[:, 1]
+    area = box_width * box_height
+    valid = (box_width > 0) & (box_height > 0)
+    valid &= area <= width * height * config['max_area_ratio']
+    boxes, scores, area = boxes[valid], scores[valid], area[valid]
+    if counts is not None:
+        counts.update(after_max_area=len(boxes), after_nms=0, after_relative_area=0)
+    if not len(boxes):
+        return boxes, scores
+    keep = nms(boxes, scores, config['nms_iou'])
+    if counts is not None:
+        counts['after_nms'] = len(keep)
+    area = area[keep]
+    # quantile interpolates the two central values for an even number of boxes.
+    keep = keep[area >= area.quantile(0.5) * config['min_relative_area']]
+    if counts is not None:
+        counts['after_relative_area'] = len(keep)
+    return boxes[keep], scores[keep]
+
+
+def clip_class_vectors(text_features, group_sizes):
+    import torch
+    from torch.nn.functional import normalize
+
+    normalized = normalize(text_features, dim=-1)
+    means = torch.stack([group.mean(dim=0) for group in normalized.split(group_sizes, dim=0)])
+    return normalize(means, dim=-1)
+
+
+def clip_relative_scores(image_features, class_vectors, logit_scale):
+    from torch.nn.functional import normalize
+
+    cosine = normalize(image_features, dim=-1) @ class_vectors.T
+    return (cosine * logit_scale.exp()).softmax(dim=-1)
+
+
+class DinoClip:
+    def __init__(self, runner_factory=None, *, clip_prompt_sets=None, class_ids=None):
+        self.runner_factory = runner_factory or self._load
+        self.clip_prompt_sets = clip_prompt_sets
+        self.class_ids = CLASS_IDS if class_ids is None else class_ids
+        self.runner = None
+        self.lock = threading.Lock()
+
+    def _load(self):
+        paths = [os.getenv(key) for key in ('BAKERY_DINO_CHECKPOINT', 'BAKERY_CLIP_CHECKPOINT')]
+        if not all(path and Path(path).is_dir() for path in paths):
+            raise DomainError(503, 'dino_clip_unavailable', '사진 분석용 로컬 모델 폴더를 먼저 설정하세요.')
+        return LocalRunner(*paths, clip_prompt_sets=self.clip_prompt_sets)
+
+    def analyze(self, content, products, *, trial=False):
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter('error', Image.DecompressionBombWarning)
+                with PIL_OPEN(io.BytesIO(content)) as source:
+                    if source.format not in ('JPEG', 'PNG'):
+                        raise DomainError(415, 'unsupported_image', 'JPG 또는 PNG 이미지를 사용하세요.')
+                    if source.width * source.height > 20_000_000:
+                        raise DomainError(413, 'image_too_large', '이미지는 최대 2천만 픽셀입니다.')
+                    image = ImageOps.exif_transpose(source).convert('RGB')
+        except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):
+            raise DomainError(422, 'invalid_image', '읽을 수 없는 이미지입니다.') from None
+        if not self.lock.acquire(blocking=False):
+            raise DomainError(429, 'dino_clip_busy', '이전 사진을 분석 중입니다. 잠시 후 다시 시도하세요.')
+        try:
+            import psutil
+
+            process = psutil.Process()
+            before = process.memory_info().rss
+            load_ms = None
+            if self.runner is None:
+                started = perf_counter()
+                self.runner = self.runner_factory()
+                load_ms = (perf_counter() - started) * 1000
+            started = perf_counter()
+            predictions = self.runner(image, trial=True) if trial else self.runner(image)
+            inference_ms = (perf_counter() - started) * 1000
+            stage_counts = getattr(self.runner, 'stage_counts', None)
+            after = process.memory_info().rss
+        except DomainError:
+            raise
+        except Exception:
+            logging.getLogger(__name__).exception('DINO + CLIP photo analysis failed')
+            raise DomainError(503, 'dino_clip_unavailable', '사진 분석을 실행할 수 없습니다. 로컬 모델과 Python 환경을 확인하세요.') from None
+        finally:
+            self.lock.release()
+
+        catalog = {product['class_id']: product for product in products}
+        detections = []
+        for index, (box, score, first, second) in enumerate(predictions, 1):
+            first_name, first_score = first
+            second_name, second_score = second
+            gap = float(Decimal(str(first_score)) - Decimal(str(second_score)))
+            first_name = CLASS_ALIASES.get(first_name, first_name)
+            second_name = CLASS_ALIASES.get(second_name, second_name)
+            class_id = self.class_ids.get(first_name)
+            product = catalog.get(class_id)
+            second_product = catalog.get(self.class_ids.get(second_name))
+            staff_review = trial and score < STAFF_REVIEW_CONFIDENCE
+            detection = dict(
+                detection_id=index, box=box, confidence=score,
+                class_id=class_id if product else None, product_id=product['id'] if product else None,
+                name=product['name'] if product else '미확인 상품',
+                unit_price=product['price'] if product else None,
+                predicted_class=first_name if product else None, clip_relative_score=first_score,
+                second_class=second_name if second_product else None,
+                second_relative_score=second_score if second_product else None,
+                score_gap=gap, needs_review=product is None or (
+                    staff_review if trial else gap < CONFIG['score_gap_review_threshold']
+                ),
+            )
+            if trial:
+                detection['staff_review_required'] = staff_review
+            detections.append(detection)
+        output = io.BytesIO()
+        image.save(output, format='JPEG', quality=92)
+        return dict(
+            engine='dino_clip', image='data:image/jpeg;base64,' + base64.b64encode(output.getvalue()).decode(),
+            width=image.width, height=image.height, detections=detections, warnings=[], items=[],
+            stage_counts=stage_counts,
+            **({'trial': True} if trial else {}),
+            metrics=dict(model_load_ms=load_ms, inference_ms=inference_ms,
+                         process_rss_before_bytes=before, process_rss_after_bytes=after),
+        )
+
+
+class LocalRunner:
+    """Transformers 4.50 interface, with experimental postprocessing."""
+    def __init__(self, dino_path, clip_path, *, clip_prompt_sets=None):
+        import torch
+        from torchvision.ops import nms
+        from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor, CLIPModel, CLIPProcessor
+
+        self.torch, self.nms = torch, nms
+        options = dict(local_files_only=True)
+        weights = dict(**options, use_safetensors=True)
+        self.dino_processor = AutoProcessor.from_pretrained(dino_path, **options)
+        self.dino = AutoModelForZeroShotObjectDetection.from_pretrained(dino_path, **weights).eval()
+        self.clip_processor = CLIPProcessor.from_pretrained(clip_path, **options)
+        clip_safetensors = (Path(clip_path) / 'model.safetensors').is_file()
+        if not clip_safetensors and tuple(int(x) for x in torch.__version__.split('.')[:2]) < (2, 6):
+            raise RuntimeError('Loading CLIP pytorch_model.bin requires PyTorch 2.6 or later.')
+        self.clip = CLIPModel.from_pretrained(
+            clip_path, **options, use_safetensors=clip_safetensors, weights_only=True,
+        ).eval()
+        groups = CONFIG['clip_prompt_sets'] if clip_prompt_sets is None else clip_prompt_sets
+        self.classes = list(groups)
+        prompts = [prompt for group in groups.values() for prompt in group]
+        self.group_sizes = [len(group) for group in groups.values()]
+        text = self.clip_processor(text=prompts, padding=True, return_tensors='pt')
+        with torch.inference_mode():
+            self.class_vectors = clip_class_vectors(self.clip.get_text_features(**text), self.group_sizes)
+
+    def __call__(self, image, *, trial=False):
+        config = TRIAL_CONFIG if trial else CONFIG
+        with self.torch.inference_mode():
+            inputs = self.dino_processor(images=image, text=config['dino_prompt'], return_tensors='pt')
+            found = self.dino_processor.post_process_grounded_object_detection(
+                self.dino(**inputs), inputs.input_ids, box_threshold=config['box_threshold'],
+                text_threshold=config['text_threshold'], target_sizes=[(image.height, image.width)],
+            )[0]
+            self.stage_counts = {'dino_after_thresholds': len(found['boxes'])}
+            boxes, scores = filter_detection_boxes(
+                found['boxes'], found['scores'], image.width, image.height, self.nms,
+                counts=self.stage_counts, config=config,
+            )
+            coords = boxes.tolist()
+            detections = []
+            for start in range(0, len(coords), 16):
+                crops = [image.crop((floor(x1), floor(y1), ceil(x2), ceil(y2)))
+                         for x1, y1, x2, y2 in coords[start:start + 16]]
+                pixels = self.clip_processor(images=crops, return_tensors='pt')
+                features = self.clip.get_image_features(**pixels)
+                relative = clip_relative_scores(features, self.class_vectors, self.clip.logit_scale)
+                values, ranks = relative.topk(2, dim=1)
+                for offset, (pair, indices) in enumerate(zip(values.tolist(), ranks.tolist())):
+                    idx = start + offset
+                    detections.append((coords[idx], float(scores[idx]),
+                                       (self.classes[indices[0]], pair[0]), (self.classes[indices[1]], pair[1])))
+            return detections

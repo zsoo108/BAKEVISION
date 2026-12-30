@@ -1,0 +1,56 @@
+.forecast-page .forecast-modes{display:flex;flex-wrap:wrap;gap:12px}
+.forecast-page .forecast-notice{background:var(--soft);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin:0 0 16px;font-size:14px}
+.forecast-page .forecast-feature-row{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;gap:18px;margin-bottom:18px}
+.forecast-page .forecast-feature-row>.card{margin-bottom:0}
+.forecast-page .forecast-summary{display:flex;flex-direction:column}
+.forecast-page .forecast-summary .card-head{flex-wrap:wrap;gap:4px 8px;margin-bottom:6px}
+.forecast-page .forecast-summary .card-head .text{margin-inline-start:auto;padding:4px 0;font-size:12px;white-space:nowrap}
+.forecast-page .forecast-weather-line{display:flex;align-items:baseline;gap:6px;margin:0;color:var(--muted);font-size:13px;line-height:1.5}
+.forecast-page .forecast-weather-emoji{flex:none;font-size:16px;line-height:1}
+.forecast-page .forecast-weather-source{margin:2px 0 0;font-size:11px;line-height:1.5}
+.forecast-page .forecast-overview{display:flex;flex:1;flex-direction:column;justify-content:space-between;gap:14px;margin-top:12px}
+.forecast-page .forecast-primary p{margin:2px 0 0;font-size:12px}
+.forecast-page .forecast-total{display:flex;align-items:baseline;gap:6px}
+.forecast-page .forecast-total strong{font-size:clamp(34px,5vw,48px);line-height:1.05;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+.forecast-page .forecast-comparison{display:grid;gap:7px;margin:0;border-top:1px solid var(--border);padding-top:10px}
+.forecast-page .forecast-comparison>div{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.forecast-page .forecast-comparison dt{font-size:12px;color:var(--muted)}
+.forecast-page .forecast-comparison dd{margin:0;text-align:right;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+.forecast-page .forecast-change{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:4px;font-weight:600;font-variant-numeric:tabular-nums}
+.forecast-page .forecast-change small{color:var(--muted);white-space:nowrap;font-weight:500}
+.forecast-page .forecast-change.unchanged{color:var(--muted)}
+.forecast-page .forecast-change.increase,.forecast-page .forecast-change.decrease{font-weight:700}
+.forecast-page .forecast-rank-scroll{min-width:0;max-height:386px;overflow-y:auto}
+.forecast-page .forecast-rank-bars{display:grid;grid-template-columns:fit-content(30%) minmax(0,1fr) max-content;column-gap:8px;margin:0;padding:0;list-style:none}
+.forecast-page .forecast-rank-bars li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;min-height:32px;padding-block:4px}
+.forecast-page .forecast-rank-name{font-size:13px;line-height:1.35;word-break:keep-all;overflow-wrap:anywhere}
+.forecast-page .forecast-rank-track{height:12px;background:var(--soft);border-radius:4px}
+.forecast-page .forecast-rank-track span{display:block;height:100%;background:var(--text);border-radius:inherit}
+.forecast-page .forecast-rank-quantity{text-align:right;white-space:nowrap;font-size:13px;font-variant-numeric:tabular-nums}
+.forecast-page .forecast-rank-toggle{display:block;margin:10px auto 0;font-size:13px}
+.forecast-page .forecast-table{width:100%;table-layout:fixed;font-variant-numeric:tabular-nums}
+.forecast-page .forecast-table th,.forecast-page .forecast-table td{text-align:right;padding:9px 12px}
+.forecast-page .forecast-table tr>:first-child{text-align:left;width:37%;word-break:keep-all}
+.forecast-page .forecast-table tbody th{font-weight:600;font-size:inherit;white-space:normal;overflow-wrap:anywhere}
+.forecast-page .forecast-weather-value{font-weight:700;background:var(--soft)}
+@media(min-width:1001px){
+  .forecast-page .forecast-feature-row{grid-template-columns:minmax(15rem,1fr) minmax(0,3fr)}
+  .forecast-page .forecast-feature-row>.card:only-child{grid-column:1/-1}
+  .forecast-page .forecast-summary:not(:only-child){inline-size:100%;aspect-ratio:1;min-block-size:17.5rem}
+  .forecast-page .forecast-ranking{display:flex;flex-direction:column;contain:size;min-block-size:17.5rem}
+  .forecast-page .forecast-rank-scroll{flex:1;min-height:0;max-height:none}
+  .forecast-page .forecast-rank-bars{min-height:100%;grid-auto-rows:1fr}
+  .forecast-page .forecast-rank-scroll[tabindex] li{min-height:24px;padding-block:2px}
+  .forecast-page .forecast-rank-toggle{flex:none}
+}
+@media(max-width:600px){
+  .forecast-page .forecast-table th,.forecast-page .forecast-table td{padding:7px 3px;font-size:12px}
+  .forecast-page .forecast-table tbody th{font-size:12px}
+  .forecast-page .forecast-table th:nth-child(3){width:25%}
+  .forecast-page .forecast-table th:not(:first-child),.forecast-page .forecast-table td{white-space:nowrap}
+  .forecast-page .forecast-long-label{display:none}
+}
+@media(max-width:480px){
+  .forecast-page .forecast-weather-line{font-size:12px}
+  .forecast-page .forecast-rank-bars{grid-template-columns:minmax(0,29%) minmax(0,1fr) max-content;column-gap:6px}
+}

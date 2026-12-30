@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "data_type": "synthetic_demo",
+  "run_id": "20261116_seed42_v1",
+  "seed": 42,
+  "data_start": "2026-07-20",
+  "data_end": "2026-11-16",
+  "row_count": 960,
+  "product_count": 8,
+  "features": [
+    "class_id",
+    "day_of_week",
+    "is_weekend",
+    "lag_1",
+    "mean_7",
+    "mean_14",
+    "std_7",
+    "trend_recent"
+  ],
+  "catalog": [
+    {
+      "class_id": 0,
+      "name": "베이글",
+      "price": 2800
+    },
+    {
+      "class_id": 1,
+      "name": "크루아상",
+      "price": 3500
+    },
+    {
+      "class_id": 2,
+      "name": "커스터드 크림빵",
+      "price": 2500
+    },
+    {
+      "class_id": 3,
+      "name": "피자빵",
+      "price": 3200
+    },
+    {
+      "class_id": 4,
+      "name": "단팥빵",
+      "price": 2200
+    },
+    {
+      "class_id": 5,
+      "name": "소금빵",
+      "price": 2800
+    },
+    {
+      "class_id": 6,
+      "name": "소보로빵",
+      "price": 2000
+    },
+    {
+      "class_id": 7,
+      "name": "식빵",
+      "price": 4500
+    }
+  ],
+  "sales_csv": "data/forecast_demo/20261116_seed42_v1/sales.csv",
+  "sales_sha256": "14097d40a6ea9f721527422f0ddea06ed69ac085699e53d2f2fefbc3c7125450",
+  "model_sha256": "e2f1a33a54a0841072694ca162273582b7c25e36773d2010eba32b407eea0790",
+  "selected_model": "LightGBM",
+  "selection_criterion": "validation WAPE, then MAE",
+  "metrics": [
+    {
+      "model": "Baseline",
+      "validation": {
+        "n": 120,
+        "mae": 5.167857142857143,
+        "rmse": 7.0140408259064895,
+        "wape_percent": 11.236507648901197
+      },
+      "test": {
+        "n": 120,
+        "mae": 5.791666666666667,
+        "rmse": 7.431901726025857,
+        "wape_percent": 12.379764873530458
+      }
+    },
+    {
+      "model": "LightGBM",
+      "validation": {
+        "n": 120,
+        "mae": 3.5997079087950095,
+        "rmse": 4.51515164933648,
+        "wape_percent": 7.826869886852711
+      },
+      "test": {
+        "n": 120,
+        "mae": 4.189732668874104,
+        "rmse": 5.291242214934223,
+        "wape_percent": 8.955609552278098
+      }
+    },
+    {
+      "model": "XGBoost",
+      "validation": {
+        "n": 120,
+        "mae": 3.64195032119751,
+        "rmse": 4.633372156629813,
+        "wape_percent": 7.918717857287573
+      },
+      "test": {
+        "n": 120,
+        "mae": 4.227331256866455,
+        "rmse": 5.325882308428815,
+        "wape_percent": 9.035977036408525
+      }
+    }
+  ],
+  "splits": {
+    "train": {
+      "start": "2026-08-03",
+      "end": "2026-10-17",
+      "dates": 76,
+      "rows": 608
+    },
+    "validation": {
+      "start": "2026-10-18",
+      "end": "2026-11-01",
+      "dates": 15,
+      "rows": 120
+    },
+    "test": {
+      "start": "2026-11-02",
+      "end": "2026-11-16",
+      "dates": 15,
+      "rows": 120
+    }
+  },
+  "reload_max_abs_error": 0.0,
+  "versions": {
+    "numpy": "2.5.4",
+    "pandas": "3.1.1",
+    "scikit-learn": "1.9.1",
+    "lightgbm": "4.7.0",
+    "xgboost": "3.4.1",
+    "joblib": "1.6.0"
+  },
+  "python": "3.12.10",
+  "model_fit_policy": "Train only; validation selects; test is evaluated once after selection. No refit on test.",
+  "evaluation_protocol": "One-day rolling evaluation using only actual observations strictly before each target date.",
+  "disclaimer": "가상 판매 데이터 기반 데모이며 실제 매장 예측 정확도를 보장하지 않습니다. 판매량은 품절로 가려진 잠재 수요와 다릅니다."
+}

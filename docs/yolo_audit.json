@@ -1,0 +1,177 @@
+{
+  "model_type": "DetectionModel",
+  "architecture": "{'nc': 8, 'scales': {'n': [0.5, 0.25, 1024], 's': [0.5, 0.5, 1024], 'm': [0.5, 1.0, 512], 'l': [1.0, 1.0, 512], 'x': [1.0, 1.5, 512]}, 'backbone': [[-1, 1, 'Conv', [64, 3, 2]], [-1, 1, 'Conv', [128, 3, 2]], [-1, 2, 'C3k2', [256, False, 0.25]], [-1, 1, 'Conv', [256, 3, 2]], [-1, 2, 'C3k2', [512, False, 0.25]], [-1, 1, 'Conv', [512, 3, 2]], [-1, 2, 'C3k2', [512, True]], [-1, 1, 'Conv', [1024, 3, 2]], [-1, 2, 'C3k2', [1024, True]], [-1, 1, 'SPPF', [1024, 5]], [-1, 2, 'C2PSA', [1024]]], 'head': [[-1, 1, 'nn.Upsample', ['None', 2, 'nearest']], [[-1, 6], 1, 'Concat', [1]], [-1, 2, 'C3k2', [512, False]], [-1, 1, 'nn.Upsample', ['None', 2, 'nearest']], [[-1, 4], 1, 'Concat', [1]], [-1, 2, 'C3k2', [256, False]], [-1, 1, 'Conv', [256, 3, 2]], [[-1, 13], 1, 'Concat', [1]], [-1, 2, 'C3k2', [512, False]], [-1, 1, 'Conv', [512, 3, 2]], [[-1, 10], 1, 'Concat', [1]], [-1, 2, 'C3k2', [1024, True]], [[16, 19, 22], 1, 'Detect', ['nc']]], 'scale': 'n', 'yaml_file': 'yolo11n.yaml', 'ch': 3, 'channels': 3}",
+  "classes": {
+    "0": "bagel",
+    "1": "croissant",
+    "2": "custardcreambread",
+    "3": "pizzabread",
+    "4": "redbeanbread",
+    "5": "saltbread",
+    "6": "soboro",
+    "7": "whitebread"
+  },
+  "cuda_available": false,
+  "parameters": 2606584,
+  "data": {
+    "train": {
+      "images": 1177,
+      "objects": {
+        "5": 149,
+        "4": 83,
+        "1": 165,
+        "6": 199,
+        "0": 147,
+        "3": 206,
+        "7": 106,
+        "2": 122
+      },
+      "multi_object_images": 0
+    },
+    "valid": {
+      "images": 332,
+      "objects": {
+        "5": 40,
+        "4": 24,
+        "1": 44,
+        "6": 42,
+        "0": 43,
+        "3": 61,
+        "7": 38,
+        "2": 40
+      },
+      "multi_object_images": 0
+    },
+    "test": {
+      "images": 178,
+      "objects": {
+        "5": 27,
+        "1": 24,
+        "6": 26,
+        "0": 23,
+        "3": 28,
+        "7": 19,
+        "4": 10,
+        "2": 21
+      },
+      "multi_object_images": 0
+    }
+  },
+  "exact_cross_split_duplicates": [],
+  "invalid_labels": [],
+  "multi_object_images": 0,
+  "phash_cross_split_pair_count": 0,
+  "phash_cross_split_examples": [],
+  "products": [
+    {
+      "class_id": "0",
+      "name": "베이글",
+      "price": "2800"
+    },
+    {
+      "class_id": "1",
+      "name": "크루아상",
+      "price": "3500"
+    },
+    {
+      "class_id": "2",
+      "name": "커스터드 크림빵",
+      "price": "2500"
+    },
+    {
+      "class_id": "3",
+      "name": "피자빵",
+      "price": "3200"
+    },
+    {
+      "class_id": "4",
+      "name": "단팥빵",
+      "price": "2200"
+    },
+    {
+      "class_id": "5",
+      "name": "소금빵",
+      "price": "2800"
+    },
+    {
+      "class_id": "6",
+      "name": "소보로빵",
+      "price": "2000"
+    },
+    {
+      "class_id": "7",
+      "name": "식빵",
+      "price": "4500"
+    }
+  ],
+  "unlabelled_sample_sensitivity": [
+    {
+      "confidence": 0.1,
+      "detected": 4,
+      "counts": {
+        "1": 1,
+        "0": 1,
+        "5": 1,
+        "6": 1
+      },
+      "wall_seconds": 4.154850199996872,
+      "speed_ms": {
+        "preprocess": 8.882800000719726,
+        "inference": 161.3151999990805,
+        "postprocess": 1.8587000013212673
+      }
+    },
+    {
+      "confidence": 0.25,
+      "detected": 4,
+      "counts": {
+        "1": 1,
+        "0": 1,
+        "5": 1,
+        "6": 1
+      },
+      "wall_seconds": 0.10388559999773861,
+      "speed_ms": {
+        "preprocess": 4.690199999458855,
+        "inference": 89.40130000337376,
+        "postprocess": 1.7043000007106457
+      }
+    },
+    {
+      "confidence": 0.5,
+      "detected": 4,
+      "counts": {
+        "1": 1,
+        "0": 1,
+        "5": 1,
+        "6": 1
+      },
+      "wall_seconds": 0.10690710000199033,
+      "speed_ms": {
+        "preprocess": 5.882199999177828,
+        "inference": 91.20029999758117,
+        "postprocess": 1.3853000018571038
+      }
+    }
+  ],
+  "evaluation_files": [],
+  "checkpoint_train_metrics": {
+    "metrics/precision(B)": 0.99741,
+    "metrics/recall(B)": 0.99861,
+    "metrics/mAP50(B)": 0.995,
+    "metrics/mAP50-95(B)": 0.98886,
+    "val/box_loss": 0.13662,
+    "val/cls_loss": 0.15112,
+    "val/dfl_loss": 0.79198,
+    "fitness": 0.98886
+  },
+  "checkpoint_train_args": {
+    "model": "yolo11n.pt",
+    "data": "/content/bread_clean/data.yaml",
+    "epochs": 10,
+    "batch": 8,
+    "imgsz": 640,
+    "device": "0",
+    "seed": 42
+  }
+}

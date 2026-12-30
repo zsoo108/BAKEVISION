@@ -1,0 +1,81 @@
+{
+  "data_type": "synthetic_weather_demo",
+  "seed": 42,
+  "lightgbm": "4.7.0",
+  "catalog": [
+    {
+      "class_id": 0,
+      "name": "베이글",
+      "price": 2800
+    },
+    {
+      "class_id": 1,
+      "name": "크루아상",
+      "price": 3500
+    },
+    {
+      "class_id": 2,
+      "name": "커스터드 크림빵",
+      "price": 2500
+    },
+    {
+      "class_id": 3,
+      "name": "피자빵",
+      "price": 3200
+    },
+    {
+      "class_id": 4,
+      "name": "단팥빵",
+      "price": 2200
+    },
+    {
+      "class_id": 5,
+      "name": "소금빵",
+      "price": 2800
+    },
+    {
+      "class_id": 6,
+      "name": "소보로빵",
+      "price": 2000
+    },
+    {
+      "class_id": 7,
+      "name": "식빵",
+      "price": 4500
+    }
+  ],
+  "train": {
+    "start": "2024-01-01",
+    "end": "2025-08-31",
+    "rows": 4872
+  },
+  "validation": {
+    "start": "2025-09-01",
+    "end": "2025-12-31",
+    "rows": 976
+  },
+  "metrics": {
+    "base": {
+      "n": 976,
+      "mae": 2.9648380966212504,
+      "rmse": 4.595081552180532,
+      "wape_percent": 6.600853100739861
+    },
+    "weather": {
+      "n": 976,
+      "mae": 1.4075210021026057,
+      "rmse": 1.775820161897661,
+      "wape_percent": 3.133675117596932
+    }
+  },
+  "training_parameters": {
+    "n_estimators": 130,
+    "learning_rate": 0.06,
+    "num_leaves": 22,
+    "n_jobs": 1,
+    "random_state": 42,
+    "deterministic": true,
+    "force_col_wise": true,
+    "verbosity": -1
+  }
+}

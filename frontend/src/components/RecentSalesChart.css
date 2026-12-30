@@ -1,0 +1,24 @@
+.recent-sales .sales-chart-scroll{overflow-x:auto;padding:0 3px}
+.recent-sales .sales-chart{--plot-height:220px;--axis-width:38px;min-width:310px;position:relative;font-variant-numeric:tabular-nums}
+.recent-sales .sales-axis-title{margin:0;height:50px;font-size:13px}
+.recent-sales .sales-chart-grid{position:absolute;top:50px;left:var(--axis-width);right:0;height:var(--plot-height);pointer-events:none}
+.recent-sales .sales-chart-grid div{position:absolute;width:100%;border-top:1px solid var(--border)}
+.recent-sales .sales-chart-grid span{position:absolute;right:100%;margin-right:6px;transform:translateY(-50%);font-size:12px;color:var(--muted)}
+.recent-sales .sales-bars{position:relative;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));list-style:none;padding:0;margin:0 0 0 var(--axis-width);text-align:center}
+.recent-sales .sales-column{height:var(--plot-height);display:flex;align-items:flex-end;justify-content:center}
+.recent-sales .sales-bar{display:block;position:relative;width:62%;max-width:56px;border-radius:5px 5px 0 0}
+.recent-sales .sales-bar strong{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);padding-bottom:4px;white-space:nowrap;font-size:13px}
+.recent-sales .sales-bars time{display:block;white-space:nowrap;margin-top:8px;font-size:13px}
+.recent-sales .sales-legend{display:flex;flex-wrap:wrap;gap:6px 16px;list-style:none;padding:0;margin:14px 0;font-size:13px}
+.recent-sales .sales-legend li{display:flex;align-items:center;gap:6px}
+.recent-sales .sales-legend span{width:12px;height:12px;border-radius:3px}
+.recent-sales .sales-column small{font-size:11px;white-space:nowrap;padding-bottom:4px}
+@media(max-width:650px){
+  .recent-sales .sales-chart{--plot-height:160px;--axis-width:30px}
+  .recent-sales .sales-chart-grid span,.recent-sales .sales-bars time,.recent-sales .sales-bar strong{font-size:10px}
+  .recent-sales .sales-value-unit{display:none}
+}
+.recent-sales-filters{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:12px}
+.recent-sales-filters label{display:grid;gap:5px}
+.recent-sales-filters select{margin:0}
+.recent-sales .sales-empty{padding:12px;background:var(--soft);border-radius:8px;color:var(--muted)}

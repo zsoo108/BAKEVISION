@@ -1,0 +1,10 @@
+# Existing ML packages are retained; install only missing packages in the current venv.
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+python-multipart>=0.0.18,<1
+pydantic>=2,<3
+ultralytics==8.4.211
+pandas==3.1.1
+Pillow==13.0.0
+httpx==0.28.1
+python-dotenv>=1.2,<2

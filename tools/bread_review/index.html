@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Bakery · 이미지 검수</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<header><div><span class="brand">AI Bakery</span><span class="subtitle">이미지 검수 작업실</span></div><div class="actions"><button id="theme-toggle" aria-label="다크 모드로 전환">☾ 다크 모드</button><button id="reload">서버에서 불러오기</button><button id="export">JSON 내보내기</button><label class="button">JSON 불러오기<input id="import" type="file" accept="application/json,.json" hidden></label><button id="export-labels">저장된 YOLO 초안 ZIP</button></div></header>
+<section id="stats" class="stats" aria-label="검수 요약"></section>
+<div id="notice" class="notice"></div><div id="message" role="status" aria-live="polite">연결 중…</div>
+<details id="backup-panel" class="backup-panel"><summary>JSON 백업·복원 텍스트</summary><p>파일 다운로드를 지원하지 않는 브라우저에서도 아래 JSON을 복사해 보관할 수 있습니다. 내보내기는 현재 화면의 미저장 변경도 포함합니다.</p><textarea id="backup-json" rows="5" readonly aria-label="내보낸 JSON 백업"></textarea><button id="download-json-file">JSON 파일 다운로드</button><label>복원할 JSON<textarea id="restore-json" rows="5" aria-label="복원할 JSON"></textarea></label><button id="restore-text">붙여넣은 JSON 복원</button></details>
+<main>
+<aside class="filters"><h2>검수 범위</h2><label><input type="checkbox" id="priority" checked> 잠정 후보 우선</label><p class="muted">후보는 최종 승인 데이터가 아닙니다.</p><label>클래스<select id="class-filter"><option value="">전체 클래스</option></select></label><label>사용자 판정<select id="state-filter"><option value="">전체 상태</option><option value="unreviewed">미검수</option><option value="fit">적합</option><option value="hold">보류</option><option value="exclude">제외</option></select></label><label>이미지 검색<input id="search" placeholder="파일 ID 검색"></label><button id="show-all">전체 53장 보기</button><div id="class-counts" class="muted"></div><hr><p class="muted">판정과 라벨은 <b>저장</b>을 눌러야 디스크에 기록됩니다. 창을 열기만 해서는 저장되지 않습니다.</p></aside>
+<section class="gallery-pane"><div class="section-heading"><h2 id="gallery-title">이미지</h2><span id="loaded-count" class="muted"></span></div><div id="gallery" class="gallery"></div></section>
+<section class="detail"><div id="empty">이미지를 선택하세요.</div><div id="editor" hidden>
+<div class="section-heading"><div><h2 id="sample-name"></h2><p id="sample-id" class="muted"></p></div><button id="focus">넓게 보기</button></div>
+<div id="metadata" class="metadata"></div><details><summary>기존 자동 검사 · 보조자 검수 기록</summary><pre id="prior"></pre></details>
+<div class="toolbar"><label><input id="boxes-visible" type="checkbox" checked> 박스 표시</label><label>표시 라벨<select id="layer"><option value="edit">편집 초안</option><option value="original">원본 출처 라벨</option><option value="prior">이전 수동 초안</option></select></label><button id="copy-source">원본 → 초안 복사</button></div>
+<div class="toolbar"><button id="mode-move" aria-pressed="true">선택·이동</button><button id="mode-draw" aria-pressed="false">새 박스 그리기</button><label>생성 클래스<select id="box-class"></select></label><label>배율<input type="range" id="zoom" min="60" max="160" value="100" step="10"></label></div>
+<p id="label-state" class="muted"></p><div class="image-scroll"><div id="stage" class="stage"><img id="image" alt="검수 원본"><svg id="overlay" viewBox="0 0 1 1" preserveAspectRatio="none" aria-label="바운딩 박스 편집 영역"></svg></div></div>
+<p class="muted">그리기: 빈 곳을 드래그 · 이동: 박스를 드래그 · 크기: 선택 박스의 모서리를 드래그. 좌표는 원본 크기에 정규화합니다.</p>
+<div id="box-list" class="box-list"></div><div class="actions"><button id="delete-box">선택 박스 삭제</button><button id="undo">직전 편집 취소</button><button id="download-label">현재 YOLO 초안 내보내기</button></div>
+<div class="decision"><h3>사용자 검수 판정</h3><div class="form-row"><label>판정<select id="decision"><option value="unreviewed">미검수</option><option value="fit">적합</option><option value="hold">보류</option><option value="exclude">제외</option></select></label><label>검수자<input id="reviewer" placeholder="이름 또는 별칭 (선택)"></label></div><label>판정 사유 · 메모<textarea id="note" rows="3" placeholder="잘림, 클래스 혼동, 누락 객체 등을 기록하세요"></textarea></label><div id="checks" class="checks"></div><p class="muted">적합 판정도 학습 최종 승인이 아닙니다. 이 도구는 최종 승인을 생성하지 않습니다.</p><div class="actions"><button id="save" class="primary">판정·메모·라벨 초안 저장</button><span id="save-state"></span></div></div>
+</div></section></main><script>(() => {
+const key='bakevision.theme', button=document.getElementById('theme-toggle');
+let theme='light';try{theme=localStorage.getItem(key)==='dark'?'dark':'light';}catch{}
+function apply(){document.documentElement.dataset.theme=theme;button.textContent=theme==='light'?'☾ 다크 모드':'☀ 라이트 모드';button.setAttribute('aria-label',theme==='light'?'다크 모드로 전환':'라이트 모드로 전환');}
+button.addEventListener('click',()=>{theme=theme==='light'?'dark':'light';apply();try{localStorage.setItem(key,theme);}catch{}});apply();
+})();
+</script><script src="/app.js"></script></body></html>
