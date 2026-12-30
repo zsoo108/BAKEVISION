@@ -21,23 +21,10 @@ function DailyTooltip({active, payload}) {
   </div>;
 }
 
-function DailyTrend({start, end, revenueRows, demoHistory}) {
+function DailyTrend({start, end, revenueRows, history}) {
   const [page, setPage] = useState(0);
-  const [result, setResult] = useState(null);
   const window = dailyWindow(start, end, page);
-  const query = dateQuery(window.start, window.end);
-
-  useEffect(() => {
-    if (demoHistory) return;
-    const controller = new AbortController();
-    api(`/analytics/sales-history${query}`, {signal: controller.signal})
-      .then(history => { if (!controller.signal.aborted) setResult({query, history}); })
-      .catch(error => { if (!controller.signal.aborted) setResult({query, error: error.message}); });
-    return () => controller.abort();
-  }, [query, demoHistory]);
-
-  const current = demoHistory ? {history: demoHistory} : result?.query === query ? result : null;
-  const points = current?.history ? dailySalesPoints(window.dates, revenueRows, current.history) : [];
+  const points = dailySalesPoints(window.dates, revenueRows, history);
   const hasMissing = points.some(point => point.revenue === null);
   const hasZero = points.some(point => point.orders === 0);
   const hasRevenue = points.some(point => point.revenue > 0);
@@ -51,9 +38,6 @@ function DailyTrend({start, end, revenueRows, demoHistory}) {
       </div>}
     </div>
     <p className="muted analytics-window">{window.start} ~ {window.end}</p>
-    {current?.error ? <p className="error" role="alert">{current.error}</p>
-      : !current ? <p role="status" className="muted">일별 기록을 불러오는 중…</p>
-      : <>
         <ResponsiveContainer width="100%" height={hasRevenue ? 185 : 84}>
           <BarChart data={points} margin={{top: 6, right: 9, left: 0, bottom: 3}}>
             <CartesianGrid stroke="var(--border)" vertical={false}/>
@@ -72,7 +56,6 @@ function DailyTrend({start, end, revenueRows, demoHistory}) {
           {hasZero && hasMissing && '　'}
           {hasMissing && '— 기록 없음'}
         </p>}
-      </>}
   </section>;
 }
 
@@ -114,60 +97,23 @@ function HourlySales({hourly}) {
 }
 
 export default function Dashboard() {
-  const [demo, setDemo] = useState(true);
-  return <>
-    <div className="page-title"><h1>매출 분석</h1></div>
-    <div className="card sales-source" role="group" aria-label="매출 데이터">
-      <button className={demo ? undefined : 'secondary'} aria-pressed={demo} onClick={() => setDemo(true)}>가상 판매 30일</button>
-      <button className={demo ? 'secondary' : undefined} aria-pressed={!demo} onClick={() => setDemo(false)}>POS 주문</button>
-    </div>
-    <SalesAnalysis key={String(demo)} demo={demo}/>
-  </>;
-}
-
-function SalesAnalysis({demo}) {
-  const filter = useSalesPeriod(demo ? 30 : 7);
+  const filter = useSalesPeriod(30);
   const {period, error: periodError, today} = filter;
   const [result, setResult] = useState(null);
-  const [month, setMonth] = useState(null);
-  const monthStart = `${today.slice(0, 7)}-01`;
-  const {start, end} = period;
-  const query = dateQuery(start, end);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    if (demo) return;
-    api(`/analytics/summary${dateQuery(monthStart, today)}`, {signal: controller.signal})
-      .then(summary => { if (!controller.signal.aborted) setMonth({today, amount: summary.total_revenue}); })
-      .catch(() => { if (!controller.signal.aborted) setMonth({today, error: true}); });
-    return () => controller.abort();
-  }, [monthStart, today, demo]);
-
+  const query = dateQuery(period.start, period.end);
   useEffect(() => {
     if (periodError) return;
     const controller = new AbortController();
-    const options = {signal: controller.signal};
-    if (demo) {
-      api(`/analytics/demo-month${query}`, options)
-        .then(data => { if (!controller.signal.aborted) setResult({query, ...data}); })
-        .catch(error => { if (!controller.signal.aborted) setResult({query, error: error.message}); });
-      return () => controller.abort();
-    }
-    Promise.all([api(`/analytics/summary${query}`, options), api(`/analytics/products${query}`, options)])
-      .then(([summary, catalog]) => {
-        if (!controller.signal.aborted) setResult({query, summary, products: catalog.products});
-      })
+    api(`/analytics/demo-month${query}`, {signal: controller.signal})
+      .then(data => { if (!controller.signal.aborted) setResult({query, ...data}); })
       .catch(error => { if (!controller.signal.aborted) setResult({query, error: error.message}); });
     return () => controller.abort();
-  }, [periodError, query, demo]);
+  }, [periodError, query, today]);
 
   const current = !periodError && result?.query === query ? result : null;
   const summary = current?.summary;
-  const currentMonth = month?.today === today ? month : null;
-
   return <div className="analytics-page">
-    {demo && <p className="muted">최근 30일의 가상 주문입니다. 오늘은 하루 전체를 가정하며 POS 주문과 분리됩니다.
-      {current?.coverage && ` (${current.coverage.first_date} ~ ${current.coverage.last_date})`}</p>}
+    <div className="page-title"><h1>매출 분석</h1></div>
     <SalesPeriod {...filter} label="매출 조회 기간"/>
     {!periodError && (current?.error ? <p role="alert" className="error">{current.error}</p>
       : !summary ? <p role="status">매출을 불러오는 중…</p> : <>
@@ -180,10 +126,11 @@ function SalesAnalysis({demo}) {
         ].map(([label, value]) => <section className="card" key={label}><p>{label}</p><strong>{value}</strong></section>)}
       </div>
       <div className="analytics-context muted">
-        <span>{demo ? '최근 30일 중 이번 달 매출' : '이번 달 누적'} <strong>{demo ? money(summary.month_revenue) : !currentMonth ? '조회 중…' : currentMonth.error ? '조회 실패' : money(currentMonth.amount)}</strong></span>
+        <span>이번 달 누적 <strong>{money(summary.month_revenue)}</strong></span>
       </div>
-      <DailyTrend key={query} start={start} end={end} revenueRows={summary.daily} demoHistory={demo ? {days: summary.daily, coverage: current.coverage} : null}/>
-      {summary.order_count === 0 && <p className="card analytics-empty" role="status">{demo ? '최근 30일 안에서 조회 기간을 선택하세요.' : '선택 기간에 완료 주문이 없습니다.'}</p>}
+      <DailyTrend key={query} start={period.start} end={period.end} revenueRows={summary.daily}
+        history={{days: summary.daily, coverage: current.coverage}}/>
+      {summary.order_count === 0 && <p className="card analytics-empty" role="status">선택 기간에 완료 주문이 없습니다.</p>}
       {summary.order_count > 0 && <div className="analytics-breakdown">
         {current.products.length > 0 && <PopularProducts key={query} products={current.products}/>}
         {summary.hourly.length > 0 && <HourlySales hourly={summary.hourly}/>}

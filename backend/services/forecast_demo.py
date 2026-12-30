@@ -50,6 +50,22 @@ class ForecastDemo:
                 logging.getLogger(__name__).exception('Forecast demo artifact loading failed')
                 raise DomainError(503, 'forecast_artifact_invalid', '수요예측 모델·데이터·라이브러리 구성을 확인하세요.') from None
 
+    def predict_history(self, days, products, origin):
+        """Use observed sales as inference inputs without changing the trained bundle."""
+        self._load()
+        import pandas as pd
+        from backend.services.forecast_features import next_day_features, predict_bundle, validate_sales
+
+        ids = {p['class_id']: p['id'] for p in products}
+        catalog = [p for p in self.manifest['catalog'] if p['class_id'] in ids]
+        records = [dict(date=d['date'], class_id=p['class_id'], product_name=p['name'],
+                        quantity_sold=d['quantities'].get(ids[p['class_id']], 0))
+                   for d in days for p in catalog]
+        history = validate_sales(pd.DataFrame(records), catalog)
+        features = next_day_features(history, origin)
+        values = predict_bundle(self.bundle, features)
+        return {ids[cid]: int(qty + .5) for cid, qty in zip(features.class_id, values, strict=True)}
+
     def _predict_week(self, origin, items, class_id):
         import pandas as pd
         from backend.services.forecast_features import next_day_features, predict_bundle

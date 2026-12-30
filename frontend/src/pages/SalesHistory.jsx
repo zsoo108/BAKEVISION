@@ -14,8 +14,8 @@ function PeriodTotals({start, end}) {
 
   useEffect(() => {
     const controller = new AbortController();
-    api(`/analytics/summary${dateQuery(start, end)}`, {signal: controller.signal})
-      .then(summary => { if (!controller.signal.aborted) setResult({summary}); })
+    api(`/analytics/demo-month${dateQuery(start, end)}`, {signal: controller.signal})
+      .then(({summary}) => { if (!controller.signal.aborted) setResult({summary}); })
       .catch(error => { if (!controller.signal.aborted) setResult({error: error.message}); });
     return () => controller.abort();
   }, [start, end]);
@@ -37,7 +37,7 @@ function PaymentTime({value}) {
 }
 
 function PaymentStatus({status}) {
-  return <span className="sales-history-status">{status === 'paid_simulated' ? '모의 결제 완료' : '상태 확인 필요'}</span>;
+  return <span className="sales-history-status">{['paid_simulated', 'generated'].includes(status) ? '판매 완료' : '상태 확인 필요'}</span>;
 }
 
 function OrderDetail({id, onClose}) {
@@ -47,7 +47,7 @@ function OrderDetail({id, onClose}) {
   useEffect(() => {
     const controller = new AbortController();
     heading.current.focus();
-    api(`/orders/${id}`, {signal: controller.signal})
+    api(`/sales/orders/${id}`, {signal: controller.signal})
       .then(order => { if (!controller.signal.aborted) setResult({order}); })
       .catch(error => { if (!controller.signal.aborted) setResult({error: error.message}); });
     return () => controller.abort();
@@ -87,7 +87,7 @@ function OrdersForPeriod({period}) {
 
   useEffect(() => {
     const controller = new AbortController();
-    api(`/orders?${query}`, {signal: controller.signal})
+    api(`/sales/orders?${query}`, {signal: controller.signal})
       .then(data => { if (!controller.signal.aborted) setResult({query, data}); })
       .catch(error => { if (!controller.signal.aborted) setResult({query, error: error.message}); });
     return () => controller.abort();
@@ -144,7 +144,7 @@ function OrdersForPeriod({period}) {
 }
 
 export default function SalesHistory() {
-  const filter = useSalesPeriod();
+  const filter = useSalesPeriod(30);
   const {start, end} = filter.period;
   return <div className="sales-history-page">
     <div className="page-title"><h1>판매 내역</h1></div>

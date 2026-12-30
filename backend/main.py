@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from backend.database.store import DomainError, SEOUL, Store
-from backend.services.month_demo import month_demo
+from backend.services.month_demo import generated_orders, ledger, month_demo, month_forecast
 from backend.catalog import ACTIVE_CLASSES
 from backend.services.detector import Detector, EXPECTED_NAMES, MODEL_PATH
 from backend.services.dino_clip_process import DinoClipProcess
@@ -139,10 +139,32 @@ def create_app(db_path=None):
     def order(order_id: int):
         return store.order(order_id)
 
+    @app.get('/api/sales/orders')
+    def sales_orders(start_date: date, end_date: date, limit: int = Query(50, ge=1, le=100),
+                     offset: int = Query(0, ge=0)):
+        period(start_date, end_date)
+        orders = ledger(store, datetime.now(SEOUL), start_date, end_date)
+        orders.sort(key=lambda row: row['created_at'], reverse=True)
+        return dict(orders=orders[offset:offset+limit], total=len(orders), limit=limit, offset=offset)
+
+    @app.get('/api/sales/orders/{order_id}')
+    def sales_order(order_id: str):
+        if order_id.isdecimal() and len(order_id) <= 18:
+            return store.order(int(order_id))
+        for order in generated_orders(store.products(), datetime.now(SEOUL)):
+            if order['id'] == order_id:
+                return order
+        raise DomainError(404, 'order_not_found', '주문이 없습니다.')
+
     @app.get('/api/analytics/demo-month')
     def demo_month(start_date: date | None = None, end_date: date | None = None):
         period(start_date, end_date)
-        result = month_demo(store.products(), datetime.now(SEOUL).date(), start_date, end_date)
+        result = month_demo(store, datetime.now(SEOUL), start_date, end_date)
+        return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+
+    @app.get('/api/forecast/month')
+    def forecast_month():
+        result = month_forecast(store, datetime.now(SEOUL), app.state.forecast_demo)
         return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
     @app.get('/api/analytics/summary')
