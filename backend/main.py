@@ -1,7 +1,7 @@
 import os
 import sqlite3
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated
 from fastapi import FastAPI, File, Form, Query, UploadFile
@@ -9,7 +9,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
-from backend.database.store import DomainError, Store
+from backend.database.store import DomainError, SEOUL, Store
+from backend.services.month_demo import month_demo
 from backend.catalog import ACTIVE_CLASSES
 from backend.services.detector import Detector, EXPECTED_NAMES, MODEL_PATH
 from backend.services.dino_clip_process import DinoClipProcess
@@ -137,6 +138,12 @@ def create_app(db_path=None):
     @app.get('/api/orders/{order_id}')
     def order(order_id: int):
         return store.order(order_id)
+
+    @app.get('/api/analytics/demo-month')
+    def demo_month(start_date: date | None = None, end_date: date | None = None):
+        period(start_date, end_date)
+        result = month_demo(store.products(), datetime.now(SEOUL).date(), start_date, end_date)
+        return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
     @app.get('/api/analytics/summary')
     def summary(start_date: date | None = None, end_date: date | None = None):

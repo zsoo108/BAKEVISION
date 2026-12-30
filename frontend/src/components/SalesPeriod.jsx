@@ -2,8 +2,8 @@ import React, {useId, useState} from 'react';
 import {recentSalesPeriod, salesPeriodError, seoulToday} from '../services/analyticsView';
 import './SalesPeriod.css';
 
-export function useSalesPeriod() {
-  const [preset, setPreset] = useState(7);
+export function useSalesPeriod(initialDays = 7) {
+  const [preset, setPreset] = useState(initialDays);
   const [custom, setCustom] = useState({start: '', end: ''});
   const [badInput, setBadInput] = useState({});
   const today = seoulToday();

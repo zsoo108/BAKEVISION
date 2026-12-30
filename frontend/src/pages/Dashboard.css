@@ -42,3 +42,5 @@
   .analytics-kpis p{font-size:12px}
   .analytics-rank-entry{column-gap:7px}
 }
+
+.sales-source.card{display:flex;flex-wrap:wrap;gap:12px}
