@@ -1,6 +1,6 @@
 {
   "name": "ai-bakery-pos", "version": "0.1.0", "private": true, "type": "module",
-  "scripts": {"dev": "vite --host 127.0.0.1", "build": "vite build", "preview": "vite preview --host 127.0.0.1", "test": "node --test src/services/cart.test.js src/services/trayStore.test.js src/services/forecastView.test.js src/services/analyticsView.test.js"},
+  "scripts": {"dev": "vite --host 127.0.0.1", "build": "vite build", "preview": "vite preview --host 127.0.0.1", "test": "node --test src/services/cameraShot.test.js src/services/cart.test.js src/services/trayStore.test.js src/services/forecastView.test.js src/services/analyticsView.test.js"},
   "dependencies": {"react": "^19.0.0", "react-dom": "^19.0.0", "react-router-dom": "^7.1.0", "recharts": "^3.0.0"},
   "devDependencies": {"vite": "^6.0.0"}
 }
