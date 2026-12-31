@@ -18,7 +18,7 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def make_clip(dest, name, rows):
+def make_clip(dest, name, rows, *, moving=False):
     # Place whole held-out photographs on a neutral frame, preserving aspect ratio.
     frame = np.full((HEIGHT, WIDTH, 3), 210, dtype=np.uint8)
     truth = []
@@ -39,9 +39,30 @@ def make_clip(dest, name, rows):
     pixels = cv2.cvtColor(frame, cv2.COLOR_RGB2YUV_I420).tobytes()
     with (dest / (name + ".y4m")).open("xb") as stream:
         stream.write(f"YUV4MPEG2 W{WIDTH} H{HEIGHT} F12:1 Ip A1:1 C420jpeg\n".encode("ascii"))
-        for _ in range(3):
-            stream.write(b"FRAME\n" + pixels)
+        for t in range(60 if moving else 3):
+            offset = round(180 * np.sin(t * np.pi / 6)) if moving and t < 24 else 0
+            if offset:
+                shifted = cv2.warpAffine(frame, np.float32([[1, 0, offset], [0, 1, 0]]),
+                                         (WIDTH, HEIGHT), borderValue=(210, 210, 210))
+                stream.write(b"FRAME\n" + cv2.cvtColor(shifted, cv2.COLOR_RGB2YUV_I420).tobytes())
+            else:
+                stream.write(b"FRAME\n" + pixels)
     return dict(name=name, truth=truth)
+
+
+def prepare_motion(dest):
+    # These scenes are for shutter and count checks. Some labels describe only one
+    # representative object, so avoid scoring unlabelled neighbors as false positives.
+    manifest = read(ROOT / 'experiments/clip_cpu_bread14_round3_20261130/object_manifest.json')
+    records = [r for r in manifest if r['split'] == 'test']
+    dest.mkdir(parents=True, exist_ok=False)
+    cases = []
+    for key, expected in [('33803961', 1), ('111627414', 1), ('2167434', None), ('120321977', 2)]:
+        row, = [r for r in records if key in Path(r['path']).stem]
+        image = dict(path=row['path'], image_sha256=row['sha256'])
+        case = make_clip(dest, 'motion-' + key, [(image, [])], moving=True)
+        cases.append(dict(case, expected_count=expected, class_id=row['class_id']))
+    (dest / 'cases.json').write_text(json.dumps(cases, indent=2), encoding='utf8')
 
 
 def prepare(dest, *, challenge=False):
@@ -82,6 +103,11 @@ def prepare_trays(dest, fixtures, split):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dest", type=Path)
-    parser.add_argument("--challenge", action="store_true", help="Only the separate muffin and melon bread cases")
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--challenge", action="store_true", help="Only the separate muffin and melon bread cases")
+    inputs.add_argument("--motion", action="store_true", help="Two seconds moving followed by three seconds still")
     args = parser.parse_args()
-    prepare(args.dest, challenge=args.challenge)
+    if args.motion:
+        prepare_motion(args.dest)
+    else:
+        prepare(args.dest, challenge=args.challenge)

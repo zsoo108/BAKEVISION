@@ -28,6 +28,15 @@ def score(inputs, output):
             print(name, 'warnings', result['warnings'])
         times.append(result['metrics']['inference_ms'] / 1000)
         rows = result['detections']
+        if group == 'motion':
+            expected = sample['expected_count']
+            print(name, dict(expected_count=expected, detections=len(rows),
+                             matched_count=(len(rows) == expected if expected is not None else None),
+                             expected_class=sample['class_id'],
+                             primary_classes=[r['class_id'] for r in rows if not r['needs_review']],
+                             class_selection=sum(r['needs_review'] for r in rows),
+                             count_reviews=sum(r.get('camera_count_review', False) for r in rows)))
+            continue
         boxes = [r['box'] for r in rows]
         truth = sample['truth']
         counts = Counter(targets=len(truth), detections=len(boxes))
@@ -58,6 +67,7 @@ def score(inputs, output):
                 counts['additional'] += rows[i].get('camera_alternative', {}).get('class_id') == target
         counts['suggestions'] = sum('camera_alternative' in r for r in rows)
         counts['view_changes'] = sum(r.get('camera_view_changed', False) for r in rows)
+        counts['count_reviews'] = sum(r.get('camera_count_review', False) for r in rows)
         groups[group].update(counts)
         print(name, dict(counts))
     for group, totals in groups.items():

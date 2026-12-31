@@ -67,7 +67,46 @@ def filter_detection_boxes(boxes, scores, width, height, nms, counts=None, *, co
     return boxes[keep], scores[keep]
 
 
-def _restore_whole_boxes(boxes, scores, normal, confidence, width, height, area_limit):
+def _closeup_count(boxes, scores, normal, confidence, indices, area, nms):
+    """Recover only clear close-ups. Keep the original detections when the layout is ambiguous."""
+    from torchvision.ops import box_iou
+
+    # Require multiple aligned proposals for every whole item, even if NMS
+    # suppressed the supporting proposals. These are not independent votes.
+    whole = indices[nms(boxes[indices], scores[indices], 0.40)]
+    if len(whole) not in (1, 2) or len(whole) == len(normal):
+        return None
+    overlap = box_iou(boxes[whole], boxes[scores >= 0.25])
+    if ((overlap >= 0.85).sum(dim=1) < 2).any():
+        return None
+
+    def coverage(outer, inner):
+        start = inner[:, :2].maximum(outer[:2])
+        end = inner[:, 2:].minimum(outer[2:])
+        return (end - start).clamp(min=0).prod(dim=1) / (inner[:, 2:] - inner[:, :2]).prod(dim=1)
+
+    if len(whole) == 2:
+        # One visible fragment can hide a peer that exceeded the tray area limit.
+        # Reject a plate enclosing a bun or two boxes describing the same bun.
+        left, right = boxes[whole]
+        sizes = area[whole]
+        if (len(normal) != 1 or sizes.min() < 0.65 * sizes.max()
+                or box_iou(left[None], right[None]).item() > 0.20
+                or sum(coverage(b, normal).item() >= 0.90 for b in (left, right)) != 1):
+            return None
+    else:
+        # A muffin top, wrapper and topping can all overlap. Do not collapse
+        # separate objects or two confidently detected products into one.
+        strongest = confidence.argmax()
+        if (scores[whole[0]] < 0.40 or scores[whole[0]] <= confidence[strongest]
+                or (confidence >= 0.30).sum() != 1
+                or (coverage(boxes[whole[0]], normal) < 0.90).any()
+                or (coverage(normal[strongest], normal) < 0.20).any()):
+            return None
+    return boxes[whole], scores[whole]
+
+
+def _restore_whole_boxes(boxes, scores, normal, confidence, width, height, area_limit, nms):
     """Replace a partial view only when a stronger box describes the same single item."""
     candidates = boxes.clone()
     candidates[:, 0::2].clamp_(0, width)
@@ -81,6 +120,9 @@ def _restore_whole_boxes(boxes, scores, normal, confidence, width, height, area_
 
     restored, values = normal.clone(), confidence.clone()
     indices = eligible.nonzero().flatten()
+    closeup = _closeup_count(candidates, scores, normal, confidence, indices, area, nms)
+    if closeup is not None:
+        return closeup
     for i in indices[scores[indices].argsort(descending=True)]:
         outer = candidates[i]
         # Compare against all remaining boxes, including earlier replacements.
@@ -105,7 +147,12 @@ def camera_detection_boxes(boxes, scores, width, height, nms, counts, *, config=
         return float((box[2] - box[0]) * (box[3] - box[1])) / (width * height)
 
     if len(normal) > 1 or (len(normal) and area_ratio(normal[0]) >= 0.05):
-        return _restore_whole_boxes(boxes, scores, normal, confidence, width, height, config['max_area_ratio'])
+        restored, values = _restore_whole_boxes(
+            boxes, scores, normal, confidence, width, height, config['max_area_ratio'], nms,
+        )
+        if len(restored) != len(normal):
+            counts['count_review_boxes'] = len(restored)
+        return restored, values
     expanded_counts = {}
     large, values = filter_detection_boxes(
         boxes, scores, width, height, nms, expanded_counts, config={**config, 'max_area_ratio': 0.75},
@@ -142,6 +189,34 @@ def _context_crop(image, box):
     edge = min(side, 1024)
     return image.transform((edge, edge), Image.Transform.EXTENT, (x, y, x + side, y + side),
                            resample=Image.Resampling.BILINEAR, fillcolor=(128, 128, 128))
+
+
+def _review_nested_fragments(detections):
+    """Keep one whole product when a much smaller box repeats the same item inside it."""
+    def contains(parent, child):
+        left, top, right, bottom = parent['box']
+        x1, y1, x2, y2 = child['box']
+        return left <= x1 and top <= y1 and x2 <= right and y2 <= bottom
+
+    def area(item):
+        x1, y1, x2, y2 = item['box']
+        return (x2 - x1) * (y2 - y1)
+
+    fragments = set()
+    for parent in detections:
+        if parent['needs_review'] or parent['product_id'] is None:
+            continue
+        inside = [d for d in detections if d is not parent and contains(parent, d)]
+        if len(inside) != 1:
+            continue
+        child = inside[0]
+        if (child['product_id'] == parent['product_id'] and not child['needs_review']
+                and not child.get('camera_alternative') and not child.get('camera_view_changed')
+                and area(child) <= 0.40 * area(parent) and child['confidence'] < 0.90 * parent['confidence']
+                and not any(contains(d, child) for d in detections if d is not parent and d is not child)):
+            parent['camera_count_review'] = True
+            fragments.add(child['detection_id'])
+    return [d for d in detections if d['detection_id'] not in fragments]
 
 
 class DinoClip:
@@ -189,6 +264,7 @@ class DinoClip:
             predictions = self.runner(image, **options)
             suggestions = getattr(self.runner, 'camera_suggestions', None) if camera else None
             changed_views = getattr(self.runner, 'camera_view_changes', ()) if camera else ()
+            variant_hints = getattr(self.runner, 'camera_variant_hints', {}) if camera and not trial else {}
             inference_ms = (perf_counter() - started) * 1000
             stage_counts = getattr(self.runner, 'stage_counts', None)
             after = process.memory_info().rss
@@ -237,6 +313,8 @@ class DinoClip:
                 detection['staff_review_required'] = staff_review
             if index - 1 in changed_views:
                 detection['camera_view_changed'] = True
+            if camera and not trial and stage_counts and stage_counts.get('count_review_boxes'):
+                detection['camera_count_review'] = True
             if suggestions:
                 other_id, probability = suggestions[index - 1]
                 other = catalog.get(other_id)
@@ -245,7 +323,18 @@ class DinoClip:
                     detection['camera_alternative'] = dict(
                         class_id=other_id, product_id=other['id'], name=other['name'], probability=probability,
                     )
+            if detection['needs_review'] and 'camera_alternative' not in detection and index - 1 in variant_hints:
+                hint, relative_score = variant_hints[index - 1]
+                other_id = self.class_ids.get(hint)
+                other = catalog.get(other_id)
+                if other and other_id in ACTIVE_CLASSES and other_id != class_id:
+                    detection['camera_alternative'] = dict(
+                        class_id=other_id, product_id=other['id'], name=other['name'],
+                        source='context', relative_score=relative_score,
+                    )
             detections.append(detection)
+        if camera and not trial and min(image.size) >= CAMERA_DETECTOR_SIZE['shortest_edge']:
+            detections = _review_nested_fragments(detections)
         output = io.BytesIO()
         image.save(output, format='JPEG', quality=92)
         return dict(
@@ -288,16 +377,22 @@ class LocalRunner:
 
     @cached_property
     def camera_class_vectors(self):
+        return self._override_vectors(self.class_vectors, CONFIG['camera_prompt_sets'])
+
+    @cached_property
+    def camera_variant_vectors(self):
+        return self._override_vectors(self.camera_class_vectors, CONFIG['camera_variant_prompt_sets'])
+
+    def _override_vectors(self, base, overrides):
         # Preserve the catalog order and reuse unchanged text embeddings.
-        overrides = CONFIG['camera_prompt_sets']
         indices = [i for i, name in enumerate(self.classes) if name in overrides]
         if not indices:
-            return self.class_vectors
+            return base
         groups = [overrides[self.classes[i]] for i in indices]
         prompts = [prompt for group in groups for prompt in group]
         text = self.clip_processor(text=prompts, padding=True, return_tensors='pt')
         with self.torch.inference_mode():
-            vectors = self.class_vectors.clone()
+            vectors = base.clone()
             vectors[indices] = clip_class_vectors(self.clip.get_text_features(**text), [len(g) for g in groups])
         return vectors
 
@@ -309,7 +404,7 @@ class LocalRunner:
         except Exception:
             return None
 
-    def _check_camera_views(self, image, boxes, relative, start):
+    def _check_camera_views(self, image, boxes, relative, start, local_features):
         # A second CLIP pass for uncertain crops only. Keep the local score when
         # the wider view is ambiguous, unavailable for sale, or agrees.
         best, labels = relative.max(dim=1)
@@ -328,6 +423,26 @@ class LocalRunner:
             combined = (relative[i] + scores) / 2
             if combined.argmax() == label:
                 relative[i] = combined
+                self.camera_view_changes.add(start + i)
+
+        # Compare alternate appearances using the same two image embeddings.
+        # One supporting view alone can only generate a hint for manual review.
+        variants = CONFIG['camera_variant_prompt_sets']
+        if not any(name in variants for name in self.classes):
+            return
+        vectors = self.camera_variant_vectors
+        wider = clip_relative_scores(features, vectors, self.clip.logit_scale)
+        nearby = clip_relative_scores(local_features[indices], vectors, self.clip.logit_scale)
+        for i, close, wide in zip(indices, nearby, wider, strict=True):
+            value, label = wide.max(dim=0)
+            name = self.classes[label.item()]
+            if (value < CAMERA_VIEW_THRESHOLD or name not in variants
+                    or self.class_ids.get(name) not in ACTIVE_CLASSES or start + i in self.camera_view_changes):
+                continue
+            if close.argmax() != label:
+                self.camera_variant_hints[start + i] = (name, float(value))
+            elif label != labels[i]:
+                relative[i] = (close + wide) / 2
                 self.camera_view_changes.add(start + i)
 
     def _camera_predictions(self, batches):
@@ -358,6 +473,7 @@ class LocalRunner:
         resize = {'size': CAMERA_DETECTOR_SIZE} if use_camera_profile else {}
         self.camera_suggestions = None
         self.camera_view_changes = set()
+        self.camera_variant_hints = {}
         batches = []
         with self.torch.inference_mode():
             inputs = self.dino_processor(images=image, text=config['dino_prompt'], return_tensors='pt', **resize)
@@ -383,7 +499,7 @@ class LocalRunner:
                 vectors = self.camera_class_vectors if use_camera_profile else self.class_vectors
                 relative = clip_relative_scores(features, vectors, self.clip.logit_scale)
                 if use_camera_profile:
-                    self._check_camera_views(image, coords[start:start + 16], relative, start)
+                    self._check_camera_views(image, coords[start:start + 16], relative, start, features)
                 values, ranks = relative.topk(2, dim=1)
                 for offset, (pair, indices) in enumerate(zip(values.tolist(), ranks.tolist())):
                     idx = start + offset

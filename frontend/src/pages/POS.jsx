@@ -33,7 +33,8 @@ function reviewRows(preview) {
     }
   }
   const rest = [...remaining.values()];
-  return [...ordered, ...rest.filter(row=>row.d.classReview), ...rest.filter(row=>!row.d.classReview)];
+  const flagged = row => row.d.classReview || row.d.countReview;
+  return [...ordered, ...rest.filter(flagged), ...rest.filter(row=>!flagged(row))];
 }
 
 export default function POS(props) {
@@ -130,6 +131,7 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
   const captureBlocked=locked || (!awaitingCapture && uncheckedBoxes.length>0);
   const cameraReview=reviewPreview?.fromCamera && duplicateReview;
   const conflicts=cameraReview ? reviewPreview.detections.filter(d=>d.classReview).length : 0;
+  const countChecks=cameraReview ? reviewPreview.detections.filter(d=>d.countReview).length : 0;
   const excludedSingles=duplicateReview?.singles.filter(({childId})=>reviewPreview.excluded?.[childId]).length ?? 0;
   const reviewBlocked=!!preview?.duplicateReview && uncheckedBoxes.length>0;
   const canPay = !paying && (!!pending || (!autoCamera && !awaitingCapture && !!quote && !!cart.length && cartPricesReady && !photoFailed && !photoAnalyzing &&
@@ -581,6 +583,7 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
     <div className="pos-detection-actions" inert={capturing ? true : undefined}>
       {cameraReview ? <span className="duplicate-summary" role="status">
         겹친 박스 {duplicateReview.groups.length}묶음 · 품목 확인 후보 {conflicts}개
+        {countChecks>0 && ` · 수량 확인 ${countChecks}개`}
       </span> : duplicateReview && <span className="duplicate-summary" role="status">
         중복 검토 적용 · {duplicateReview.groups.length}묶음 · 자동 제외 {excludedSingles}개
       </span>}
@@ -689,6 +692,7 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
       {cameraReview ? <strong role="status">정밀 촬영 · 미검토 {uncheckedBoxes.length}개</strong>
         : <strong role="status">중복 검토 · 미검토 {uncheckedBoxes.length}개 · 자동 제외 {excludedSingles}개</strong>}
       {conflicts>0 && <p>품목 확인 표시가 있는 빵은 사진과 상품명을 비교한 뒤 승인하세요. 틀리면 품목을 수정하세요.</p>}
+      {countChecks>0 && <p>수량 확인 표시가 있는 박스는 사진 속 빵 개수와 비교하고 필요하면 수량을 수정한 뒤 승인하세요.</p>}
       {duplicateReview.groups.length>0 && <p>묶음별로 사진을 보고 실제 빵에 해당하는 박스만 승인하세요. 여러 빵을 감싼 박스는 제외하세요.</p>}
       {excludedSingles>0 && <p>자동 제외된 박스가 다른 빵이라면 복원한 뒤 승인하세요.</p>}
     </div> : reviewPreview.trial&&<p className="muted recognition-note">시험 모드 · DINO 검토 필요 {pendingReviewCount}개</p>}
@@ -700,6 +704,7 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
       const excluded = reviewPreview.excluded?.[id];
       const single=d.duplicate?.role==='single';
       const alternative=pendingApproval && (d.classReview==='advisor' ? d.camera_alternative
+        : d.countReview && !product && d.needs_review ? d
         : d.classReview==='competing' && reviewPreview.detections.find(other=>other.predicted_class===d.second_class && !other.needs_review));
       const suggestion=alternative && products.find(p=>p.id===alternative.product_id && p.class_id===alternative.class_id);
       const groupLabel=group ? `묶음 ${group} · ${d.duplicate.role==='parent'?'전체 영역':'개별 후보'}` : null;
@@ -714,8 +719,9 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
       return <li key={id} {...highlight}>
         <div><strong>#{id} · {product?.name || '미확인 상품'}</strong>
           {groupLabel && <span className="pos-review-badge">{groupLabel}</span>}
+          {d.countReview && pendingApproval && <span className="pos-review-badge">수량 확인 · 겹친 박스 보정</span>}
           {d.classReview && pendingApproval && <span className="pos-review-badge">
-            {d.classReview==='advisor' ? '품목 확인 · 보조 모델과 다름' :
+            {d.classReview==='advisor' ? (d.camera_alternative?.source==='context' ? '품목 확인 · 주변에서 찾은 후보' : '품목 확인 · 보조 모델과 다름') :
               d.classReview==='view' ? '품목 확인 · 촬영 범위에 따라 결과가 다름' :
               d.classReview==='competing' ? '품목 확인 · 다른 후보 있음' : '품목 확인 · 한 개만 인식'}
           </span>}

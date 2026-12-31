@@ -7,6 +7,13 @@
   "max_area_ratio": 0.2,
   "min_relative_area": 0.15,
   "dino_prompt": "bread. bread roll. pastry. croissant. bagel. bun. custard bread. pizza bread. salt bread. red bean bun. streusel bread. sandwich loaf. chocolate muffin. muffin.  chocolate chip muffin.",
+  "camera_variant_prompt_sets": {
+    "chocolatemuffin": [
+      "a chocolate chip muffin seen from above, a round golden brown muffin top dotted with dark chocolate chips",
+      "a close up of a vanilla chocolate chip muffin with dark chocolate morsels baked into its domed golden crust",
+      "an overhead photo of a single golden chocolate chip muffin with scattered dark chocolate drops on the cracked top"
+    ]
+  },
   "camera_prompt_sets": {
     "croissant": [
       "a crescent shaped flaky French croissant with two tapered tips",

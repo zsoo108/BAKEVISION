@@ -62,9 +62,13 @@ async function replay({name, truth}) {
       const dialog = page.getByRole('dialog',{name:'인식 결과 검수'});
       await dialog.waitFor();
       assert.equal(await dialog.locator('.detection-review li').count(), detections.length);
-      for (const d of detections.filter(d=>d.camera_view_changed || d.camera_alternative)) {
+      for (const d of detections.filter(d=>d.camera_view_changed || d.camera_alternative || d.camera_count_review)) {
         assert(await btn('상품 확정').isDisabled());
         assert(await btn('박스 '+d.detection_id+' 승인').isVisible());
+        if (d.camera_count_review) {
+          const row = dialog.locator('.detection-review li').filter({has:btn('박스 '+d.detection_id+' 승인')});
+          assert(await row.getByText('수량 확인 · 겹친 박스 보정').isVisible());
+        }
         const alt = d.camera_alternative;
         if (alt) assert(await btn('박스 '+d.detection_id+' '+alt.name+' 선택').isVisible());
       }

@@ -89,11 +89,12 @@ export function applyDuplicateReview(preview) {
     const id = detection?.detection_id ?? index + 1;
     const duplicate = roles.get(id);
     const classReview = camera && conflict(detection);
-    if (!duplicate && !classReview) return detection;
+    const countReview = camera && detection?.camera_count_review === true;
+    if (!duplicate && !classReview && !countReview) return detection;
     delete approved[id];
     return { ...detection, ...(duplicate && { duplicate }), ...(classReview && { classReview }),
-      staff_review_required: true };
+      ...(countReview && { countReview }), staff_review_required: true };
   });
-  if (camera && !groups.length && !detections.some(d => d.classReview)) return preview;
+  if (camera && !groups.length && !detections.some(d => d.classReview || d.countReview)) return preview;
   return { ...preview, detections, approved, excluded, duplicateReview: { groups, singles } };
 }

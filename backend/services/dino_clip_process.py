@@ -22,6 +22,9 @@ class DinoClipProcess:
         env.pop('PYTHONPATH', None)
         env.pop('PYTHONHOME', None)
         env['HF_HUB_OFFLINE'] = '1'
+        # Limit contention with the POS on small CPUs. Respect explicit thread settings.
+        if 'OMP_NUM_THREADS' not in env and 'MKL_NUM_THREADS' not in env and 4 <= (os.cpu_count() or 0) <= 8:
+            env['OMP_NUM_THREADS'] = '3'
         env.setdefault('BAKERY_DINO_CHECKPOINT', str(ROOT / 'models/dino-clip/dino'))
         env.setdefault('BAKERY_CLIP_CHECKPOINT', str(ROOT / 'models/dino-clip/clip'))
         self.process = subprocess.Popen(

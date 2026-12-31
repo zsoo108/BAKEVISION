@@ -12,6 +12,37 @@ from backend.services.dino_clip import DinoClip, photo_clip_configuration
 
 
 class ApiTests(unittest.TestCase):
+    def test_count_review_and_unconfirmed_context_hint_are_camera_only(self):
+        png = BytesIO()
+        Image.new('RGB', (960, 720)).save(png, 'PNG')
+
+        def runner(image, **kwargs):
+            return [
+                ([0, 0, 480, 450], .39, ('melonbread', .63), ('croissant', .10)),
+                ([500, 0, 810, 240], .39, ('melonbread', .93), ('croissant', .01)),
+            ]
+
+        runner.stage_counts = {'count_review_boxes': 2}
+        runner.camera_variant_hints = {0: ('chocolatemuffin', .91), 1: ('chocolatemuffin', .91)}
+        ids = {'melonbread': 13, 'chocolatemuffin': 8}
+        model = DinoClip(lambda: runner, class_ids=ids)
+        products = [dict(id=14, class_id=13, name='멜론빵', price=3000),
+                    dict(id=9, class_id=8, name='초코머핀', price=3000)]
+        camera = model.analyze(png.getvalue(), products, camera=True)
+        first, second = camera['detections']
+        self.assertTrue(first['camera_count_review'] and second['camera_count_review'])
+        self.assertTrue(first['needs_review'])
+        self.assertEqual(first['class_id'], 13)
+        self.assertEqual(first['camera_alternative'], dict(
+            class_id=8, product_id=9, name='초코머핀', source='context', relative_score=.91,
+        ))
+        self.assertNotIn('camera_alternative', second)
+        self.assertEqual(camera['items'], [])
+        for options in ({}, {'camera': True, 'trial': True}):
+            for detection in model.analyze(png.getvalue(), products, **options)['detections']:
+                self.assertNotIn('camera_count_review', detection)
+                self.assertNotIn('camera_alternative', detection)
+
     def test_camera_suggestions_are_optional_and_preserve_primary_result(self):
         def runner(image, *, trial=False, camera=False):
             runner.camera_suggestions = [(19, .45), (19, .449), (1, .95), (9, .8), (99, .8)] if camera else None

@@ -272,6 +272,35 @@ test('only changed camera views require approval even at a high margin, with adv
   assert.equal(applyDuplicateReview(unchanged), unchanged);
 });
 
+test('camera count corrections require independent approval and survive restoration', () => {
+  const bread = {product_id: 2, class_id: 1, camera_count_review: true};
+  const input = {...capture([bread, bread]), approved: {1: 2}};
+  const preview = applyDuplicateReview(input);
+  assert.equal(preview.detections[0].countReview, true);
+  assert.equal(preview.detections[0].classReview, undefined);
+  assert.equal(summarizeDetection(preview, catalog).total, 0);
+  const partial = {...preview, approved: {1: 2}, quantities: {1: 2}};
+  assert.equal(resolvePhotoProducts(partial, catalog), null);
+  const excluded = {...partial, excluded: {2: true}};
+  assert.deepEqual(resolvePhotoProducts(excluded, catalog), [{product_id: 2, quantity: 2}]);
+  const restored = {...excluded, excluded: {2: false}};
+  assert.equal(resolvePhotoProducts(restored, catalog), null);
+  const approved = {...restored, approved: {1: 2, 2: 2}};
+  assert.equal(applyDuplicateReview(approved), approved);
+  assert.equal(summarizeDetection(approved, catalog).total, 10500);
+  assert.equal(applyDuplicateReview(trialPhoto([bread])).detections[0].staff_review_required, undefined);
+});
+
+test('camera count review preserves suggestions and unresolved product selection', () => {
+  const unknown = {camera_count_review: true, needs_review: true, camera_alternative: {product_id: 9, class_id: 8}};
+  const result = applyDuplicateReview(capture([unknown]));
+  assert.equal(result.detections[0].countReview, true);
+  assert.equal(result.detections[0].classReview, 'advisor');
+  assert.equal(result.detections[0].camera_alternative, unknown.camera_alternative);
+  assert.equal(resolvePhotoProducts({...result, approved: {1: 9}}, catalog), null);
+  assert.equal(summarizeDetection({...result, review: {1: 9}, approved: {1: 9}}, catalog).total, 3000);
+});
+
 test('a precision capture holds both nested boxes and never discards the smaller bread', () => {
   const input = capture([trialBread([0, 0, 20, 20], 19), trialBread([11, 0, 21, 10], 41)]);
   const result = applyDuplicateReview(input);

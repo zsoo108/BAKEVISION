@@ -7,11 +7,85 @@ from PIL import Image
 from torchvision.ops import nms
 
 from backend.services.dino_clip import (
-    LocalRunner, _context_crop, camera_detection_boxes, clip_class_vectors, clip_relative_scores, filter_detection_boxes,
+    LocalRunner, _context_crop, _review_nested_fragments, camera_detection_boxes,
+    clip_class_vectors, clip_relative_scores, filter_detection_boxes,
 )
+from backend.services.dino_clip_process import DinoClipProcess
 
 
 class PostprocessingTests(unittest.TestCase):
+    def test_local_process_limits_small_cpu_threads_without_overriding_explicit_settings(self):
+        for cores, env, expected in [
+            (8, {}, '3'), (2, {}, None), (16, {}, None),
+            (8, {'OMP_NUM_THREADS': '2'}, '2'), (8, {'MKL_NUM_THREADS': '4'}, None),
+        ]:
+            with self.subTest(cores=cores, env=env), patch.dict('os.environ', env, clear=True), \
+                    patch('os.cpu_count', return_value=cores), patch('subprocess.Popen') as launch:
+                DinoClipProcess()._start()
+                worker_env = launch.call_args.kwargs['env']
+                self.assertEqual(worker_env.get('OMP_NUM_THREADS'), expected)
+                self.assertEqual(worker_env.get('MKL_NUM_THREADS'), env.get('MKL_NUM_THREADS'))
+
+    def test_aligned_large_peers_recover_two_items_from_one_partial_box(self):
+        boxes = torch.tensor([[62., 22., 90., 52.], [0., 20., 55., 70.], [45., 10., 100., 60.],
+                              [1., 20., 56., 70.], [45., 11., 100., 61.]])
+        scores = torch.tensor([.23, .38, .35, .29, .27])
+        counts = {}
+        found, values = camera_detection_boxes(boxes, scores, 100, 100, nms, counts)
+        torch.testing.assert_close(found, boxes[[1, 2]])
+        torch.testing.assert_close(values, scores[[1, 2]])
+        self.assertEqual(counts['count_review_boxes'], 2)
+        # A missing supporting proposal is insufficient to increase the count.
+        counts = {}
+        found, _ = camera_detection_boxes(boxes[:-1], scores[:-1], 100, 100, nms, counts)
+        self.assertEqual(len(found), 1)
+        self.assertNotIn('count_review_boxes', counts)
+
+    def test_overlapping_parts_can_form_one_item_but_separate_breads_are_preserved(self):
+        boxes = torch.tensor([[10., 10., 60., 60.], [10., 11., 60., 61.],
+                              [12., 12., 56., 40.], [12., 32., 55., 59.], [18., 17., 38., 29.]])
+        scores = torch.tensor([.45, .28, .35, .23, .21])
+        counts = {}
+        found, _ = camera_detection_boxes(boxes, scores, 100, 100, nms, counts)
+        torch.testing.assert_close(found, boxes[:1])
+        self.assertEqual(counts['count_review_boxes'], 1)
+        for separate, second in [(41, .23), (32, .31)]:
+            boxes[3, 1] = separate
+            scores[3] = second
+            counts = {}
+            found, _ = camera_detection_boxes(boxes, scores, 100, 100, nms, counts)
+            self.assertEqual(len(found), 3)
+            self.assertNotIn('count_review_boxes', counts)
+
+    def test_only_one_fully_nested_weaker_same_product_is_suppressed(self):
+        item = dict(box=[0, 0, 60, 60], confidence=.45, needs_review=False, product_id=9, detection_id=1)
+        part = dict(item, box=[1, 1, 24, 24], confidence=.25, detection_id=2)
+        parent, = _review_nested_fragments([dict(item), part])
+        self.assertTrue(parent['camera_count_review'])
+        for change in [dict(product_id=5), dict(needs_review=True), dict(confidence=.43),
+                       dict(box=[1, 1, 62, 24]), dict(camera_alternative={'product_id': 5})]:
+            self.assertEqual(len(_review_nested_fragments([dict(item), dict(part, **change)])), 2)
+        sibling = dict(part, detection_id=3, box=[30, 30, 53, 53])
+        self.assertEqual(len(_review_nested_fragments([dict(item), part, sibling])), 3)
+
+    def test_chip_variant_needs_both_views_or_remains_only_a_hint(self):
+        runner = LocalRunner.__new__(LocalRunner)
+        runner.classes = ['melonbread', 'chocolatemuffin']
+        runner.class_ids = dict(melonbread=13, chocolatemuffin=8)
+        runner.camera_view_changes, runner.camera_variant_hints = set(), {}
+        runner.clip_processor = Mock(return_value={})
+        runner.clip = Mock()
+        runner.camera_class_vectors = runner.camera_variant_vectors = torch.eye(2)
+        scores = torch.tensor([[.6, .4], [.6, .4]])
+        wide = torch.tensor([[.10, .90], [.10, .90]])
+        close = torch.tensor([[.20, .80], [.60, .40]])
+        with patch('backend.services.dino_clip.clip_relative_scores', side_effect=[scores.clone(), wide, close]):
+            runner._check_camera_views(Image.new('RGB', (80, 80)), [[20, 20, 40, 50]] * 2, scores, 16, torch.eye(2))
+        torch.testing.assert_close(scores, torch.tensor([[.15, .85], [.6, .4]]))
+        self.assertEqual(runner.camera_view_changes, {16})
+        self.assertEqual(runner.camera_variant_hints[17][0], 'chocolatemuffin')
+        self.assertEqual(runner.clip.get_image_features.call_count, 1)
+
     def test_context_is_square_padded_at_edges_and_bounded_for_wide_frames(self):
         image = Image.new('RGB', (2000, 800), 'red')
         crop = _context_crop(image, (0, 0, 100, 40))
@@ -34,7 +108,7 @@ class PostprocessingTests(unittest.TestCase):
         context = torch.tensor([[.95, .03, .02], [.60, .30, .10],
                                 [.05, .05, .90], [.05, .90, .05]])
         with patch('backend.services.dino_clip.clip_relative_scores', return_value=context):
-            runner._check_camera_views(Image.new('RGB', (80, 80)), [[20, 20, 40, 50]] * 5, scores, 16)
+            runner._check_camera_views(Image.new('RGB', (80, 80)), [[20, 20, 40, 50]] * 5, scores, 16, None)
         self.assertEqual(len(runner.clip_processor.call_args.kwargs['images']), 4)
         self.assertEqual(runner.camera_view_changes, {17})
         old[1] = (old[1] + context[0]) / 2
