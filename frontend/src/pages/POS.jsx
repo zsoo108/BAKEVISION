@@ -439,7 +439,9 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
       setPaymentStep(null);
       setNotice(`판매 기록이 저장되었습니다 · 주문 #${order.id} · ${money(order.total_amount)}`);
     } catch(e){
-      if(e.code==='price_changed' || e.code==='product_not_found' || e.code==='product_inactive' || e.code==='invalid_request'){
+      const stockError = e.code==='insufficient_stock' || e.code==='inventory_closed';
+      if(stockError || e.code==='price_changed' || e.code==='product_not_found' || e.code==='product_inactive' || e.code==='invalid_request'){
+        if(stockError)setPaymentStep(null);
         browserStorage.removeItem(PENDING);setPending(null);setQuote(null);
         try{setQuote({cart,value:await post('/quote',{items:cart})});}catch{/* original error remains visible */}
       }

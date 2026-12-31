@@ -37,6 +37,35 @@ class Payment(Cart):
     expected_total: Annotated[StrictInt, Field(ge=0)]
 
 
+class StockRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    day: date = Field(alias='date')
+    idempotency_key: str = Field(min_length=8, max_length=100, pattern=r'^[a-zA-Z0-9_-]+$')
+
+
+class BatchItem(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    product_id: Annotated[StrictInt, Field(gt=0)]
+    quantity: Annotated[StrictInt, Field(ge=1, le=9999)]
+    sell_by: date | None = None
+
+
+class CloseItem(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    product_id: Annotated[StrictInt, Field(gt=0)]
+    remaining: Annotated[StrictInt, Field(ge=0)]
+    donated: Annotated[StrictInt, Field(ge=0)]
+    carry_out: Annotated[StrictInt, Field(ge=0)]
+
+
+class Production(StockRequest):
+    items: list[BatchItem] = Field(min_length=1, max_length=100)
+
+
+class Closing(StockRequest):
+    items: list[CloseItem] = Field(min_length=1, max_length=100)
+
+
 def create_app(db_path=None):
     store = Store(db_path or os.getenv('BAKERY_DB_PATH') or Path(__file__).parent / 'storage' / 'bakery.sqlite3')
     detector = Detector()
@@ -124,6 +153,20 @@ def create_app(db_path=None):
             return compare_image(content, confidence, app.state.detector, store.products(), external_consent, app.state.openai_vision)
         finally:
             file.file.close()
+
+    @app.get('/api/inventory')
+    def inventory(day: date | None = Query(None, alias='date')):
+        return store.inventory_state(day)
+
+    @app.post('/api/inventory/production')
+    def production(batch: Production):
+        return store.change_inventory('production', batch.day, batch.idempotency_key,
+                                      [item.model_dump(mode='json', exclude_none=True) for item in batch.items])
+
+    @app.post('/api/inventory/close')
+    def close_inventory(closing: Closing):
+        return store.change_inventory('close', closing.day, closing.idempotency_key,
+                                      [item.model_dump() for item in closing.items])
 
     @app.post('/api/orders')
     def payment(cart: Payment):

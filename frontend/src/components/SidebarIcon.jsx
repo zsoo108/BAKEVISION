@@ -1,6 +1,7 @@
 import React from 'react';
 // Lucide SVG geometry, ISC license: ./icons/LICENSE. No runtime dependency.
 const shapes = {
+  package: <path d="M12 2 3 7v10l9 5 9-5V7l-9-5ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5v4"/>,
   plus: <path d="M5 12h14M12 5v14"/>,
   x: <path d="M18 6 6 18M6 6l12 12"/>,
   'scan-line': <><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></>,

@@ -7,14 +7,11 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from backend.catalog import ACTIVE_CLASSES
+from backend.database import inventory
+from backend.database.errors import DomainError
 
 ROOT = Path(__file__).resolve().parents[2]
 SEOUL = timezone(timedelta(hours=9))
-
-
-class DomainError(Exception):
-    def __init__(self, status, code, message):
-        self.status, self.code, self.message = status, code, message
 
 
 class Store:
@@ -57,6 +54,24 @@ class Store:
                 for row in csv.DictReader(line for line in f if line.strip()):
                     db.execute('INSERT OR IGNORE INTO products(class_id,name,price) VALUES(?,?,?)',
                                (int(row['class_id']), row['name'], int(row['price'])))
+
+            inventory.attach(db, self.path)
+            inventory.initialize(db)
+
+    def inventory_state(self, day=None):
+        with self.connect() as db:
+            inventory.attach(db, self.path)
+            db.execute('BEGIN')
+            today = datetime.now(SEOUL).date()
+            return dict(inventory.snapshot(db, day or today, ACTIVE_CLASSES), today=today.isoformat())
+
+    def change_inventory(self, kind, day, key, items):
+        with self.connect() as db:
+            inventory.attach(db, self.path)
+            db.execute('BEGIN IMMEDIATE')
+            now = datetime.now(SEOUL)
+            state = inventory.record(db, now, ACTIVE_CLASSES, day, kind, key, items)
+            return dict(state, today=now.date().isoformat())
 
     def products(self):
         with self.connect() as db:
@@ -104,6 +119,7 @@ class Store:
             raise DomainError(422, 'empty_cart', '장바구니가 비어 있습니다.')
         fingerprint = hashlib.sha256(json.dumps(sorted(items, key=lambda x: x['product_id']), sort_keys=True).encode()).hexdigest()
         with self.connect() as db:
+            inventory.attach(db, self.path)
             db.execute('BEGIN IMMEDIATE')
             previous = db.execute('SELECT id,request_hash FROM orders WHERE idempotency_key=?', (key,)).fetchone()
             if previous:
@@ -113,8 +129,10 @@ class Store:
             quote = self._quote(db, items)
             if quote['total_amount'] != expected_total:
                 raise DomainError(409, 'price_changed', '상품 가격이 바뀌었습니다. 금액을 다시 확인하세요.')
+            now = datetime.now(SEOUL)
+            inventory.check_sale(inventory.snapshot(db, now.date(), ACTIVE_CLASSES), quote['items'])
             cursor = db.execute('INSERT INTO orders(idempotency_key,request_hash,status,created_at,total_amount,total_quantity) VALUES(?,?,?,?,?,?)',
-                                (key, fingerprint, 'paid_simulated', datetime.now(SEOUL).isoformat(), quote['total_amount'], quote['total_quantity']))
+                                (key, fingerprint, 'paid_simulated', now.isoformat(), quote['total_amount'], quote['total_quantity']))
             order_id = cursor.lastrowid
             db.executemany('INSERT INTO order_items(order_id,product_id,name,unit_price,quantity,subtotal) VALUES(?,?,?,?,?,?)',
                            [(order_id, x['product_id'], x['name'], x['unit_price'], x['quantity'], x['subtotal']) for x in quote['items']])
