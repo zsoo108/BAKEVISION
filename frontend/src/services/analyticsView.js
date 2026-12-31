@@ -1,5 +1,4 @@
 const dayLength = 86_400_000;
-const chartDays = 14;
 const seoulDate = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Seoul'});
 const dayNumber = date => Date.parse(`${date}T00:00:00Z`) / dayLength;
 const isoDate = day => new Date(day * dayLength).toISOString().slice(0, 10);
@@ -24,7 +23,7 @@ export function salesPeriodError({start, end}, hasBadInput = false) {
   return start > end ? '시작일은 종료일보다 늦을 수 없습니다.' : '';
 }
 
-export function dailyWindow(start, end, page) {
+export function dailyWindow(start, end, page, chartDays = 14) {
   const first = dayNumber(start);
   const last = dayNumber(end) - page * chartDays;
   const left = Math.max(first, last - chartDays + 1);
@@ -48,4 +47,19 @@ export function dailySalesPoints(dates, revenueRows, history) {
     const value = empty ? 0 : null;
     return {date, revenue: value, quantity: value, orders: value};
   });
+}
+
+// Shared with the table CSS so the last order always fits inside the list.
+export const ORDER_HEADER = 32;
+export const ORDER_ROW = 36;
+
+export function orderPageSize(height) {
+  return Math.max(1, Math.min(100, Math.floor((height - ORDER_HEADER) / ORDER_ROW)));
+}
+
+export function orderPage(anchor, size, total) {
+  if (!size) return {page:0, offset:0, pages:0};
+  const pages = Math.ceil(total / size);
+  const page = Math.max(0, Math.min(Math.floor(anchor / size), pages - 1));
+  return {page, offset:page * size, pages};
 }

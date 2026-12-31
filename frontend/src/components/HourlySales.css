@@ -1,0 +1,44 @@
+.report-page,.forecast-page{
+  --chart-bar:#abb3bf;
+  --chart-peak:#3469cf;
+  --chart-peak-text:#2457ba;
+}
+:root[data-theme=dark] :is(.report-page,.forecast-page){
+  --chart-bar:#727c8b;
+  --chart-peak:#80adff;
+  --chart-peak-text:#a5c6ff;
+}
+.hourly-sales{display:flex;flex-direction:column;gap:9px;min-width:0;container-type:inline-size}
+.hourly-sales .card-head{margin:0;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
+.hourly-sales .card-head>span,.hourly-basis,.hourly-empty{color:var(--muted);font-size:12px;margin:0}
+.hourly-basis{margin-top:-4px}
+.hourly-empty{margin:auto;text-align:center}
+.hourly-bars{
+  display:grid;flex:1;grid-template-columns:repeat(var(--hours),minmax(0,1fr));
+  grid-auto-rows:minmax(70px,1fr);row-gap:8px;
+  min-height:0;list-style:none;padding:0;margin:0;font-variant-numeric:tabular-nums;
+}
+.hourly-bars li{display:flex;flex-direction:column-reverse;align-items:center;min-height:0;gap:4px;font-size:12px;white-space:nowrap;color:var(--muted)}
+.hourly-column{width:100%;flex:1;display:flex;align-items:end;justify-content:center;padding-top:21px;border-bottom:1px solid var(--border)}
+.hourly-column>div{position:relative;background:var(--chart-bar);width:65%;max-width:40px;border-radius:4px 4px 0 0}
+.hourly-column strong{position:absolute;bottom:calc(100% + 2px);left:50%;transform:translateX(-50%);font-weight:550;color:var(--text)}
+.hourly-bars .peak .hourly-column>div{background:var(--chart-peak)}
+.hourly-bars .peak strong,.hourly-bars .peak .hourly-time{color:var(--chart-peak-text);font-weight:750}
+@container (max-width:480px){
+  .hourly-bars li{font-size:11px}
+}
+@container (max-width:345px){
+  .hourly-time span{display:none}
+}
+@media(min-width:960px) and (max-height:680px){
+  .hourly-sales{gap:5px}
+  .hourly-basis{margin-top:0;font-size:11px}
+  .hourly-bars{grid-auto-rows:minmax(55px,1fr)}
+}
+@media(max-width:959px){
+  .hourly-bars{flex:none;height:190px}
+}
+@media(max-width:650px){
+  .hourly-bars{grid-template-columns:repeat(min(6,var(--hours)),minmax(0,1fr));grid-auto-rows:minmax(92px,1fr);height:auto;min-height:140px}
+  .hourly-time span{display:inline}
+}

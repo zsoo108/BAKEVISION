@@ -29,32 +29,31 @@ export function useSalesPeriod(initialDays = 7) {
 }
 
 const periodOptions = [[1, '오늘'], [7, '최근 7일'], [30, '최근 30일'], [0, '직접 선택']];
-const dateLabel = date => date.replaceAll('-', '.');
+const dateLabel = date => date.slice(2).replaceAll('-', '.');
 
-export default function SalesPeriod({preset, selectPreset, period, updateDate, error, label}) {
+export default function SalesPeriod({title, preset, selectPreset, period, updateDate, error, label}) {
   const errorId = useId();
-  return <section className="card sales-period" aria-label={label}>
-    <div className="sales-period-top">
+  return <header className="report-heading">
+    <h1>{title}</h1>
+    <section className="sales-period" aria-label={label}>
+      {preset === 0 ? <div className="sales-period-fields">
+        {[['start', '시작일'], ['end', '종료일']].map(([field, label]) =>
+          <React.Fragment key={field}>
+            {field === 'end' && <span aria-hidden="true">~</span>}
+            <input type="date" aria-label={label} value={period[field]} required
+              aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined}
+              onInput={event => updateDate(field, event.currentTarget)}/>
+          </React.Fragment>)}
+      </div> : <p className="sales-period-range" aria-live="polite">
+        <time dateTime={period.start}>{dateLabel(period.start)}</time>
+        {period.start !== period.end && <> ~ <time dateTime={period.end}>{dateLabel(period.end)}</time></>}
+      </p>}
       <div className="sales-period-options" role="group" aria-label="기간 빠른 선택">
         {periodOptions.map(([days, label]) =>
-          <button key={days} type="button" className={preset === days ? undefined : 'secondary'}
-            aria-pressed={preset === days} onClick={() => selectPreset(days)}>{label}</button>)}
+          <button key={days} type="button" aria-pressed={preset === days}
+            onClick={() => selectPreset(days)}>{label}</button>)}
       </div>
-      <p className="sales-period-range muted" aria-live="polite">
-        <span>조회 기간</span>
-        {error ? <span>기간 입력 확인</span> : <strong>
-          <time dateTime={period.start}>{dateLabel(period.start)}</time> ~ <time dateTime={period.end}>{dateLabel(period.end)}</time>
-        </strong>}
-      </p>
-    </div>
-    {preset === 0 && <div className="sales-period-fields">
-      {[['start', '시작일'], ['end', '종료일']].map(([field, label]) =>
-        <label key={field}>{label}
-          <input type="date" value={period[field]} required
-            aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined}
-            onInput={event => updateDate(field, event.currentTarget)}/>
-        </label>)}
-    </div>}
-    {error && <p className="sales-period-error" id={errorId} role="alert">{error}</p>}
-  </section>;
+    </section>
+    {error && <p className="error sales-period-error" id={errorId} role="alert">{error}</p>}
+  </header>;
 }

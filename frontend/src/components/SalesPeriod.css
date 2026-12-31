@@ -1,13 +1,80 @@
-.card.sales-period{padding:10px 12px;margin-bottom:14px}
-.sales-period-top{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}
-.sales-period-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
-.sales-period-options button{min-width:0;padding:7px 10px;font-size:13px;white-space:nowrap}
-.sales-period-range{display:flex;gap:3px 7px;flex-wrap:wrap;align-items:baseline;margin:0;font-size:12px}
-.sales-period-range strong{color:var(--text);font-size:13px;font-variant-numeric:tabular-nums}
-.sales-period-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:340px;margin-top:9px}
-.sales-period-fields label{display:grid;gap:3px;min-width:0;color:var(--muted);font-size:12px}
-.sales-period-fields input{width:100%;min-width:0;padding:6px 8px;font-size:14px;font-variant-numeric:tabular-nums}
-.sales-period-error{margin:6px 0 0;font-size:13px}
-@media(max-width:420px){
-  .sales-period-options{width:100%;grid-template-columns:repeat(2,minmax(0,1fr))}
+.report-page {
+  --report-accent:#2457ba;
+  --report-button:#2b5ece;
+  --report-tint:#eff5ff;
+  --report-line:#cbdcfb;
+  --report-gap: clamp(10px, 1.8dvh, 16px);
+  --report-pad: clamp(12px, 2dvh, 20px);
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:var(--report-gap);
+  font-variant-numeric:tabular-nums;
+}
+:root[data-theme=dark] .report-page {
+  --report-accent:#a5c6ff;
+  --report-button:#315fbf;
+  --report-tint:#202f4b;
+  --report-line:#384e73;
+}
+.report-page .card{margin:0;padding:var(--report-pad)}
+.report-page h1,.report-page h2,.report-page .card-head{margin:0}
+.report-page h1{white-space:nowrap}
+.report-page h2{font-size:17px}
+.report-heading,.sales-period,.sales-period-fields,.sales-period-options{display:flex;align-items:center}
+.report-heading{flex-wrap:wrap;justify-content:space-between;gap:8px 12px}
+.sales-period{gap:8px 14px;flex-wrap:wrap;min-width:0}
+.sales-period-options{gap:2px;padding:3px;background:var(--soft);border-radius:10px;border:1px solid var(--border)}
+.sales-period-options button{padding:6px 13px;border-radius:7px;font-size:13px;white-space:nowrap}
+.sales-period-options button[aria-pressed=true],.sales-history-pagination button[aria-current=page]{background:var(--report-button);color:white}
+.sales-period-options button[aria-pressed=false]{background:none;color:var(--muted);font-weight:500}
+.sales-period-options button[aria-pressed=false]:hover{color:var(--text);background:var(--card)}
+.sales-period-range{font-size:14px;font-weight:500;color:var(--text);margin:0;white-space:nowrap}
+.sales-period-fields{gap:6px}
+.sales-period-fields input{width:144px;min-width:0;padding:6px 8px;font-size:13px}
+.sales-period-fields span{color:var(--muted)}
+.sales-period-fields input{accent-color:var(--report-accent)}
+.report-heading .sales-period-error{margin:0;flex-basis:100%}
+.report-stats{display:grid;gap:var(--report-gap)}
+.report-stats .card{padding:clamp(10px,1.6dvh,16px) var(--report-pad);display:grid;align-content:center;gap:2px}
+.report-stats .report-total{background:var(--report-tint);border-color:var(--report-line)}
+.report-stats .report-total :is(dt,dd){color:var(--report-accent)}
+.report-stats dt{margin:0;color:var(--muted);font-size:13px;font-weight:500}
+.report-stats dd{margin:0;font-size:clamp(19px,1.75vw,28px);font-weight:700;line-height:1.28;letter-spacing:-.035em;overflow-wrap:anywhere}
+.report-dialog{color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:16px;width:min(560px,94vw);max-height:92dvh;overscroll-behavior:contain;padding:0;box-shadow:0 16px 60px #11182733}
+.report-dialog::backdrop{background:#10182763}
+.report-dialog-body{padding:clamp(14px,2.5dvh,24px)}
+.report-dialog-body>header{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:12px}
+.report-dialog-body>header h2{font-size:18px}
+.report-dialog-body>header button{flex:none;width:32px;height:32px;font-size:20px;line-height:1;padding:0}
+@media(min-width:960px){
+  main:has(>.report-page){display:flex;flex-direction:column;height:calc(100dvh - 76px);padding-bottom:18px}
+  .report-page{flex:1;min-height:0;grid-template-rows:auto auto minmax(0,1fr)}
+}
+@media(min-width:960px) and (max-width:1100px){
+  .sales-period-options button{padding-inline:7px}
+  .sales-period-fields input{width:132px}
+  .sales-period{column-gap:8px}
+  .report-stats .card{padding-inline:10px}
+  .report-stats dd{font-size:18px}
+}
+@media(min-width:960px) and (max-height:680px){
+  main:has(>.report-page){padding-block:10px}
+  .report-page{--report-gap:9px;--report-pad:10px}
+  .report-page h1{font-size:24px}
+  .report-page h2{font-size:16px}
+  .report-stats .card{padding-block:7px}
+  .report-stats dd{font-size:20px}
+}
+@media(max-width:959px){
+  .report-heading{align-items:flex-start;flex-direction:column}
+  .report-heading .sales-period-error{flex-basis:auto}
+  .sales-period{width:100%;justify-content:space-between}
+}
+@media(max-width:650px){
+  .report-page{--report-gap:10px;--report-pad:12px}
+  .sales-period-options,.sales-period-fields{width:100%}
+  .sales-period-options button{flex:1;padding-inline:4px;font-size:12px}
+  .sales-period-fields input{width:0;flex:1}
+  .report-stats dt{font-size:12px}
+  .report-stats dd{font-size:18px}
 }

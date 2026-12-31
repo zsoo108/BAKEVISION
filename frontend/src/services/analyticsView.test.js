@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {dailySalesPoints, dailyWindow, recentSalesPeriod, salesPeriodError, seoulToday} from './analyticsView.js';
+import {dailySalesPoints, dailyWindow, orderPage, orderPageSize, recentSalesPeriod, salesPeriodError, seoulToday} from './analyticsView.js';
 
 test('quick periods include today and respect Seoul midnight across a year boundary', () => {
   const before = seoulToday(Date.parse('2026-12-31T14:59:59Z'));
@@ -39,4 +39,25 @@ test('daily points distinguish completed orders, zero inside the record range an
   });
   assert.deepEqual(result.map(({revenue, quantity, orders}) => [revenue, quantity, orders]),
     [[null, null, null], [29500, 8, 2], [0, 0, 0], [null, 1, 1]]);
+});
+
+test('dashboard fits a month and pages longer date ranges without gaps', () => {
+  const a = dailyWindow('2026-11-28', '2026-12-30', 0, 30);
+  const b = dailyWindow('2026-11-28', '2026-12-30', 1, 30);
+  assert.equal(a.dates.length, 30);
+  assert.equal(a.start, '2026-12-01');
+  assert.deepEqual(b.dates, ['2026-11-28','2026-11-29','2026-11-30']);
+  assert.equal(b.hasEarlier, false);
+});
+
+test('order list fits whole rows, keeps the viewed order in range and clamps the last page', () => {
+  assert.equal(orderPageSize(32+10*36), 10);
+  assert.equal(orderPageSize(32+10*36-1), 9);
+  assert.equal(orderPageSize(0), 1);
+  assert.equal(orderPageSize(5010), 100);
+  assert.deepEqual(orderPage(0,null,0), {page:0,offset:0,pages:0});
+  assert.deepEqual(orderPage(20,10,25), {page:2,offset:20,pages:3});
+  assert.deepEqual(orderPage(20,12,25), {page:1,offset:12,pages:3});
+  assert.deepEqual(orderPage(24,12,22), {page:1,offset:12,pages:2});
+  assert.deepEqual(orderPage(0,8,0), {page:0,offset:0,pages:0});
 });
