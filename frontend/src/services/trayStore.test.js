@@ -82,3 +82,49 @@ test('failed reset retains the previous draft instead of silently clearing a car
  await store.save(first,{cart:[{product_id:1,quantity:2}],sourceImage:image});const old=s.getItem(trayKey(first,'draft'));
  assert.match(await store.clear(first),/기존 트레이는 유지/);assert.equal(s.getItem(trayKey(first,'draft')),old);assert.equal(store.read(first).cart[0].quantity,2);
 });
+
+test('checking an inactive tray does not skip restoring its duplicate review and photo',async()=>{
+ const s=storage(),db=images(),store=createTrayStore(s,db);
+ const preview={image,analysisId:'one',duplicateReview:{groups:[{parentId:1,childIds:[2,3]}],singles:[]},approved:{2:8}};
+ await store.save(first,{cart:[],preview,sourceImage:image,photoMode:'dino_clip_trial',duplicateCheck:true});
+ const reload=createTrayStore(s,db);
+ assert.equal(reload.read(first).preview.duplicateReview.groups.length,1);
+ const {draft}=await reload.restore(first);
+ assert.match(draft.preview.image,/^blob:/);
+ assert.deepEqual(draft.preview.approved,{2:8});
+ assert.equal(draft.duplicateCheck,true);
+ assert.equal(draft.photoMode,'dino_clip_trial');
+});
+
+test('restoring a failed duplicate review write never reuses a revoked approval or unrelated photo',async()=>{
+ const s=storage(),db=images();
+ const preview={image,analysisId:'one',duplicateReview:{groups:[],singles:[]},approved:{4:2}};
+ await createTrayStore(s,db).save(first,{preview,sourceImage:image});
+ const fail=createTrayStore(s,{...db,put:async()=>{throw Error('full');}});
+ await fail.restore(first);
+ await fail.save(first,{preview:{...preview,approved:{4:null}},sourceImage:image});
+ const current=await createTrayStore(s,db).restore(first);
+ assert.equal(current.draft.preview.approved[4],null);
+ assert.match(current.draft.preview.image,/^blob:/);
+ await fail.save(first,{preview:{...preview,analysisId:'two',approved:{}},sourceImage:image});
+ const changed=await createTrayStore(s,db).restore(first);
+ assert.match(changed.warning,/최근 사진/);
+ assert.equal(changed.draft.preview.analysisId,'two');
+ assert.deepEqual(changed.draft.preview.approved,{});
+ assert.equal(changed.draft.preview.image,undefined);
+ assert.equal(changed.draft.sourceImage,null);
+});
+
+test('discarding a camera review after an image read failure survives reload',async()=>{
+ const s=storage(),db=images();
+ const preview={image,analysisId:'shot',fromCamera:true,duplicateReview:{groups:[],singles:[]}};
+ const cart=[{product_id:2,quantity:3}];
+ await createTrayStore(s,db).save(first,{cart,preview,sourceImage:image});
+ const fail=createTrayStore(s,{...db,get:async()=>{throw Error('unavailable');}});
+ const {draft}=await fail.restore(first);
+ assert.equal(draft.preview.analysisId,'shot');
+ await fail.save(first,{...draft,preview:null});
+ const restored=await createTrayStore(s,db).restore(first);
+ assert.equal(restored.draft.preview,null);
+ assert.deepEqual(restored.draft.cart,cart);
+});

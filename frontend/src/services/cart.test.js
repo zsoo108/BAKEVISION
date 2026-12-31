@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { applyDuplicateReview } from './duplicateReview.js';
 import { addCartItems, confirmDetection, changeQuantity, needsYoloReview, parseQuantity, reconcilePhotoCart, replaceCartProduct, resolvePhotoProducts, summarizeDetection, visibleDetections } from './cart.js';
 
 test('only low-confidence YOLO candidates require explicit review without changing cart aggregation', () => {
@@ -158,4 +159,118 @@ test('trial candidates stay visible and unpriced until staff approve the selecte
   assert.deepEqual(confirmDetection(items, false), [{ product_id: 2, quantity: 1 }, { product_id: 9, quantity: 1 }]);
   assert.equal(summarizeDetection(approved, catalog).total, 6500);
   assert.equal(confirmDetection(items, true), null);
+});
+
+const trialPhoto = detections => ({ engine: 'dino_clip', trial: true, detections });
+const trialBread = (box, id) => ({ box, detection_id: id, product_id: 2, class_id: 1 });
+
+test('review skips ordinary uploads, unreliable boxes and ambiguous trial IDs', () => {
+  const detections = [trialBread([0, 0, 40, 40]), trialBread([0, 0, 10, 10])];
+  const trial = trialPhoto(detections);
+  for (const other of [null, {}, { ...trial, engine: 'yolo' }, { ...trial, trial: false },
+    trialPhoto([detections[0], { ...detections[1], detection_id: '1' }])]) {
+    assert.equal(applyDuplicateReview(other), other);
+  }
+  for (const box of [undefined, [1, 2, 3], [1, 2, NaN, 9], [1, 2, 1, 3], [5, 5, 2, 1]]) {
+    const result = applyDuplicateReview(trialPhoto([detections[0], trialBread(box)]));
+    assert.deepEqual(result.duplicateReview, { groups: [], singles: [] });
+    assert.deepEqual(result.excluded, {});
+  }
+});
+
+test('a single child at 90% is reversible and requires approval after restoration', () => {
+  const catalog = [{ id: 2, class_id: 1, price: 3500 }];
+  const parent = trialBread([0, 0, 20, 20], 19);
+  const piece = trialBread([11, 0, 21, 10], 41);
+  const input = { ...trialPhoto([piece, parent]), approved: { 41: 2 } };
+  const result = applyDuplicateReview(input);
+  assert.deepEqual(result.duplicateReview, { groups: [], singles: [{ parentId: 19, childId: 41 }] });
+  assert.deepEqual(result.detections[0].duplicate, { role: 'single', parentId: 19 });
+  assert.equal(result.detections[1], parent);
+  assert.deepEqual(visibleDetections(result).map(row => row.id), [19]);
+  assert.equal(summarizeDetection(result, catalog).total, 3500);
+  const restored = { ...result, excluded: { 41: false } };
+  assert.equal(resolvePhotoProducts(restored, catalog), null);
+  assert.equal(summarizeDetection(restored, catalog).total, 3500);
+  const approved = { ...restored, approved: { 41: 2 } };
+  assert.equal(summarizeDetection(approved, catalog).total, 7000);
+  assert.equal(applyDuplicateReview(approved), approved);
+  assert.equal(input.approved[41], 2);
+  assert.equal(input.excluded, undefined);
+  assert.equal(piece.duplicate, undefined);
+  const below = applyDuplicateReview(trialPhoto([parent, trialBread([11.01, 0, 21.01, 10])]));
+  assert.deepEqual(below.duplicateReview.singles, []);
+});
+
+test('multiple children leave the entire group visible but unpriced until resolved individually', () => {
+  const catalog = [{ id: 2, class_id: 1, price: 3500 }, { id: 9, class_id: 8, price: 3000 }];
+  const input = trialPhoto([
+    trialBread([0, 0, 20, 20]),
+    trialBread([0, 0, 100, 100]),
+    { ...trialBread([60, 60, 100, 100]), product_id: 9, class_id: 8 },
+    { ...trialBread([110, 0, 140, 30]), needs_review: true, staff_review_required: true },
+  ]);
+  const result = applyDuplicateReview(input);
+  assert.deepEqual(result.duplicateReview, { groups: [{ parentId: 2, childIds: [3, 1] }], singles: [] });
+  assert.deepEqual(result.detections.map(d => d.duplicate?.role), ['child', 'parent', 'child', undefined]);
+  assert.equal(visibleDetections(result).length, 4);
+  assert.equal(summarizeDetection(result, catalog).unresolved, 4);
+  assert.equal(summarizeDetection(result, catalog).total, 0);
+  const partial = { ...result, excluded: { 2: true }, approved: { 1: 2, 3: 9 } };
+  assert.equal(resolvePhotoProducts(partial, catalog), null);
+  assert.equal(summarizeDetection(partial, catalog).total, 6500);
+  const done = { ...partial, excluded: { 2: true, 4: true } };
+  assert.deepEqual(resolvePhotoProducts(done, catalog), [{ product_id: 2, quantity: 1 }, { product_id: 9, quantity: 1 }]);
+});
+
+test('ties preserve detector order and a removed box cannot suppress a third box', () => {
+  const result = applyDuplicateReview(trialPhoto([
+    trialBread([0, 0, 10, 10], 9), trialBread([1, 0, 11, 10], 8), trialBread([2, 0, 12, 10], 7),
+  ]));
+  assert.deepEqual(result.duplicateReview.singles, [{ parentId: 9, childId: 8 }]);
+  assert.deepEqual(visibleDetections(result).map(row => row.id), [9, 7]);
+});
+
+const capture = detections => ({engine: 'dino_clip', fromCamera: true, detections});
+const catalog = [{id: 2, class_id: 1, price: 3500}, {id: 9, class_id: 8, price: 3000}];
+
+test('a precision capture holds both nested boxes and never discards the smaller bread', () => {
+  const input = capture([trialBread([0, 0, 20, 20], 19), trialBread([11, 0, 21, 10], 41)]);
+  const result = applyDuplicateReview(input);
+  assert.deepEqual(result.duplicateReview.groups, [{parentId: 19, childIds: [41]}]);
+  assert.deepEqual(result.excluded, {});
+  assert.equal(summarizeDetection(result, catalog).unresolved, 2);
+  assert.equal(resolvePhotoProducts({...result, approved: {19: 2}}, catalog), null);
+  const done = {...result, approved: {41: 2}, excluded: {19: true}};
+  assert.deepEqual(resolvePhotoProducts(done, catalog), [{product_id: 2, quantity: 1}]);
+  assert.equal(applyDuplicateReview(done), done);
+  assert.equal(input.detections[1].staff_review_required, undefined);
+  assert.throws(()=>applyDuplicateReview(capture([input.detections[0], trialBread([0, 0, 2, 2], '19')])), /박스 번호/);
+});
+
+test('a nested camera box with an unresolved class still requires explicit product selection', () => {
+  const result = applyDuplicateReview(capture([trialBread([0, 0, 20, 20]),
+    {...trialBread([0, 0, 10, 10]), needs_review: true}]));
+  const approved = {...result, approved: {2: 2}, excluded: {1: true}};
+  assert.equal(resolvePhotoProducts(approved, catalog), null);
+  assert.equal(resolvePhotoProducts({...approved, review: {2: 9}}, catalog), null);
+  assert.equal(summarizeDetection({...approved, review: {2: 9}, approved: {2: 9}}, catalog).total, 3000);
+});
+
+test('camera class conflicts hold only ambiguous rows and use the approved catalog price', () => {
+  const a = {product_id: 2, class_id: 1, predicted_class: 'a', score_gap: .8};
+  const b = {product_id: 9, class_id: 8, predicted_class: 'b', second_class: 'a', score_gap: .3};
+  const single = applyDuplicateReview(capture([a, a, {...b, second_class: null}]));
+  assert.equal(single.detections[2].classReview, 'single');
+  const result = applyDuplicateReview(capture([a, a, b, {...b, score_gap: .6}]));
+  assert.deepEqual(result.detections.map(d => d.classReview), [undefined, undefined, 'competing', undefined]);
+  assert.equal(summarizeDetection(result, catalog).total, 10000);
+  assert.equal(resolvePhotoProducts(result, catalog), null);
+  const selected = {...result, review: {3: 2}};
+  assert.equal(resolvePhotoProducts({...selected, approved: {3: 9}}, catalog), null);
+  assert.equal(summarizeDetection({...selected, approved: {3: 2}}, catalog).total, 13500);
+  for (const input of [capture([a, b]), capture([a, {...a, needs_review: true}, b]),
+    capture([a, a, {...b, score_gap: null}]), capture([a, a, b, b].map(d=>({...d, second_class: null})))]) {
+    assert.equal(applyDuplicateReview(input), input);
+  }
 });

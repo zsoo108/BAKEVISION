@@ -8,6 +8,23 @@ import './posProducts.css';
 import {trayKey,trayStore,browserStorage} from '../services/trayStore';
 import {exportDetectionCase} from '../services/detectionCase';
 import {placePhotoLabels} from '../services/photoLabels';
+import {applyDuplicateReview} from '../services/duplicateReview';
+
+// Keep the detector's IDs on the photo even when related candidates are listed together.
+function reviewRows(preview) {
+  const rows = (preview?.detections ?? []).map((d, i) => ({d, id: d.detection_id ?? i+1}));
+  if (!preview?.duplicateReview) return rows;
+  const remaining = new Map(rows.map(row => [row.id, row]));
+  const ordered = [];
+  for (const [index, group] of preview.duplicateReview.groups.entries()) {
+    for (const id of [group.parentId, ...group.childIds]) {
+      if (remaining.has(id)) ordered.push({...remaining.get(id), group: index+1});
+      remaining.delete(id);
+    }
+  }
+  const rest = [...remaining.values()];
+  return [...ordered, ...rest.filter(row=>row.d.classReview), ...rest.filter(row=>!row.d.classReview)];
+}
 
 export default function POS(props) {
   const [restored,setRestored]=useState(null);
@@ -40,7 +57,10 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
   const [confidence, setConfidence] = useState(draft.confidence ?? .25), [quotedCart, setQuote] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [paying, setPaying] = useState(false), [detecting, setDetecting] = useState(false);
   const [sourceImage,setSourceImage]=useState(draft.sourceImage || null);
-  const [photoMode,setPhotoMode]=useState(draft.preview && draft.preview.engine !== 'dino_clip' ? 'yolo' : 'dino_clip');
+  const [photoMode,setPhotoMode]=useState(draft.photoMode ?? (draft.preview?.trial ? 'dino_clip_trial'
+    : draft.preview && draft.preview.engine !== 'dino_clip' ? 'yolo' : 'dino_clip'));
+  const [duplicateCheck,setDuplicateCheck]=useState(draft.duplicateCheck ?? !!(draft.preview?.trial && draft.preview.duplicateReview));
+  const [highlightId,setHighlightId]=useState(null);
   const [picker, setPicker] = useState(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [paymentStep, setPaymentStep] = useState(null);
@@ -88,13 +108,18 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
   const photoNeedsSync = !running && reconcilesCart && products.length > 0 && (photoItems.length !== nextPhotoItems.length ||
     nextPhotoItems.some(({product_id,quantity})=>photoItems.find(item=>item.product_id===product_id)?.quantity!==quantity));
   const photoCart = photoNeedsSync ? reconcilePhotoCart(cart, photoItems, nextPhotoItems) : cart;
-  const canPay = !paying && (!!pending || (!awaitingCapture && !!quote && !!cart.length && cartPricesReady && !photoFailed && !photoAnalyzing &&
-    !invalidCart && !invalidReview && !photoNeedsSync));
   const uncheckedBoxes = savedBoxes.flatMap(({detection,id}) => {
     const product=reviewProduct(preview,detection,id,products);
     const low=needsYoloReview(preview,detection,id,product);
     return !product || low || needsStaffApproval(preview,detection,id,product) ? [{id,low,product}] : [];
   });
+  const duplicateReview=reviewPreview?.duplicateReview;
+  const cameraReview=reviewPreview?.fromCamera && duplicateReview;
+  const conflicts=cameraReview ? reviewPreview.detections.filter(d=>d.classReview).length : 0;
+  const excludedSingles=duplicateReview?.singles.filter(({childId})=>reviewPreview.excluded?.[childId]).length ?? 0;
+  const reviewBlocked=!!preview?.duplicateReview && uncheckedBoxes.length>0;
+  const canPay = !paying && (!!pending || (!awaitingCapture && !!quote && !!cart.length && cartPricesReady && !photoFailed && !photoAnalyzing &&
+    !invalidCart && !invalidReview && !photoNeedsSync && !reviewBlocked));
   const checkoutOpen=paymentStep==='checkout';
   const pendingReviewCount=boxes.filter(({detection,id})=>
     needsStaffApproval(activePreview,detection,id,reviewProduct(activePreview,detection,id,products))).length;
@@ -110,9 +135,9 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
     : '';
   useEffect(()=>{
     let active=true;setSaving(true);
-    trayStore.save(trayId,{cart,photoItems,preview,confidence,sourceImage}).then(warning=>{if(active){setStorageWarning(warning);setSaving(false);}});
+    trayStore.save(trayId,{cart,photoItems,preview,confidence,sourceImage,photoMode,duplicateCheck}).then(warning=>{if(active){setStorageWarning(warning);setSaving(false);}});
     return()=>{active=false;};
-  },[trayId,cart,photoItems,preview,confidence,sourceImage]);
+  },[trayId,cart,photoItems,preview,confidence,sourceImage,photoMode,duplicateCheck]);
 
   useEffect(()=>{
     if (!photoNeedsSync || !photoCart || locked || invalidReview) return;
@@ -175,17 +200,27 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
           setError('빵을 찾지 못했습니다. 빵 사이를 띄우고 다시 촬영하세요. 기존 장바구니는 유지됩니다.');
           return;
         }
+        const checked=applyDuplicateReview({...result,engine:'dino_clip',fromCamera:true,autoCart:false});
         const image=trayStore.imageURL(trayId,blob);
         clearReviewDrafts();
         setSourceImage(image);
-        setPreview({...result,engine:'dino_clip',fromCamera:true,autoCart:false});
+        setPreview({...checked,analysisId:crypto.randomUUID()});
         openReview();
       }else if(isLive){
         const {image,...metadata}=result;
         liveFrame.current={blob,image,metadata:{...metadata,engine:'yolo'}};
         setLivePreview(liveFrame.current.metadata);
       }else{
-        setPreview({...result,engine:isPhotoDino ? result.engine ?? 'dino_clip' : 'yolo',autoCart:true});
+        const next={...result,engine:isPhotoDino ? result.engine ?? 'dino_clip' : 'yolo',autoCart:true};
+        if(engine==='dino_clip_trial' && duplicateCheck){
+          const checked=applyDuplicateReview(next);
+          if(!checked.duplicateReview)throw new Error('중복 검토를 적용하지 못했습니다. 사진을 다시 분석하세요.');
+          setPreview({...checked,analysisId:crypto.randomUUID()});
+        }else setPreview(next);
+        if(reviewBlocked){
+          setSourceImage(trayStore.imageURL(trayId,blob));
+          clearReviewDrafts();
+        }
       }
       setError('');
     } catch(e) {
@@ -195,8 +230,8 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
         setError(message+' 기존 장바구니와 검토 내역을 유지했습니다.');
         return;
       }
-      if(!isLive)setPreview(null);
-      setError(message);
+      if(!isLive && !reviewBlocked)setPreview(null);
+      setError(!isLive && reviewBlocked ? message+' 이전 사진의 검토 내역을 유지했습니다.' : message);
     }
     finally {
       if(timeout!==null)clearTimeout(timeout);
@@ -273,16 +308,19 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
   }
   async function upload(file) {
     if ((busy.current && !running) || locked) return;
-    setReviewOpen(false);
-    clearReviewDrafts();
-    stop();setError('');setNotice('');
     if(file.size>10*1024*1024){setError('파일은 최대 10MiB입니다.');return;}
+    if(reviewBlocked && !window.confirm('미검토 후보가 있습니다. 새 사진 분석에 성공하면 기존 검토 내역을 교체할까요?'))return;
+    setReviewOpen(false);
+    stop();setError('');setNotice('');
     if(!cart.length)setSale(sale=>({...sale,photoItems:[]}));
     const token=generation.current;
     try {
       if(!mounted.current||token!==generation.current)return;
-      const image=trayStore.imageURL(trayId,file);
-      setSourceImage(image);setPreview(null);await detect(file,token,photoMode);
+      if(!reviewBlocked){
+        clearReviewDrafts();
+        setSourceImage(trayStore.imageURL(trayId,file));setPreview(null);
+      }
+      await detect(file,token,photoMode);
     }catch(e){if(mounted.current&&token===generation.current)setError(e.message);}
   }
   function updatePhotoReview(update) {
@@ -345,6 +383,13 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
     const reviewed = recognition.items.find(item => item.product_id === id)?.quantity ?? 0;
     return 99 - Math.max(manual, reviewed);
   }
+  function selectBoxProduct(id,selection) {
+    updatePhotoReview(previous => ({
+      ...previous, review: { ...previous.review, [id]: selection },
+      verified: { ...previous.verified, [id]: null },
+      approved: { ...previous.approved, [id]: null },
+    }));
+  }
   function applyPicker(selection) {
     if (picker.kind === 'cart-add' && !cartLocked) {
       setCart(previous => addCartItems(previous, selection));
@@ -356,18 +401,14 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
         ...previous, manualItems: addCartItems(previous.manualItems ?? [], selection),
       }));
     } else if (picker.kind === 'box-edit') {
-      const id = picker.boxId;
-      updatePhotoReview(previous => ({
-        ...previous, review: { ...previous.review, [id]: selection },
-        verified: { ...previous.verified, [id]: null },
-        ...(previous.trial ? { approved: { ...previous.approved, [id]: null } } : {}),
-      }));
+      selectBoxProduct(picker.boxId,selection);
     }
     setPicker(null);
   }
   function freezeLiveDetection(confirmed=false) {
     const frame=liveFrame.current;
     if(!frame || frame.metadata!==activePreview || locked)return false;
+    if(reviewBlocked && !window.confirm('사진에 미검토 후보가 있습니다. 기존 검토 내역을 웹캠 결과로 교체할까요?'))return false;
     const image=trayStore.imageURL(trayId,frame.blob);
     stop();
     if(!confirmed)clearReviewDrafts();
@@ -416,9 +457,11 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
   }
   function openReview(id) {
     focusBox.current=id;
+    setHighlightId(id ?? null);
     setReviewOpen(true);
   }
   function renderBoxes(onSelect) {
+    const highlighted=reviewOpen && duplicateReview && reviewPreview.detections.find((d,i)=>(d.detection_id ?? i+1)===highlightId)?.box;
     return <svg viewBox={`0 0 ${activePreview.width} ${activePreview.height}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label="인식 상품 바운딩 박스">
        {boxes.map(({ detection: d, id }, i)=>{
          const [x1,y1,x2,y2]=d.box;
@@ -450,6 +493,8 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
            </>}
          </g>;
        })}
+       {highlighted && <rect className="object-box duplicate-highlight" x={highlighted[0]} y={highlighted[1]}
+         width={highlighted[2]-highlighted[0]} height={highlighted[3]-highlighted[1]}/>}
      </svg>;
   }
   return <>
@@ -480,22 +525,35 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
       ? '촬영하려면 카메라를 중지하고 이전 인식 결과를 먼저 검수하세요.'
       : '빵을 띄워 놓고 촬영하세요. 현재 화면 한 장을 정밀 분석합니다.'}</p>}
     {awaitingCapture && <p className="muted recognition-note">촬영 결과를 검수하고 상품을 확정하거나 결과를 취소하세요.</p>}
+    {photoMode==='dino_clip_trial' && <div className="duplicate-option">
+      <label><input type="checkbox" checked={duplicateCheck} disabled={photoAnalyzing || locked}
+        onChange={e=>setDuplicateCheck(e.target.checked)}/>중복 검토</label>
+      <span>다음 사진부터 90% 이상 겹친 작은 박스는 제외하고, 여러 개면 함께 검토합니다.</span>
+    </div>}
     <div className="confidence-controls"><details><summary>인식 설정</summary><label className="range">인식 민감도 기준<input type="range" min=".05" max=".8" step=".05" value={confidence} onChange={e=>setConfidence(Number(e.target.value))}/></label>{activePreview&&!dinoPreview&&<button className="text" onClick={()=>exportCurrentDetection().catch(e=>setError(e.message))}>인식 기록 내보내기</button>}</details></div>
     <p className="muted recognition-note" role="status" data-image-save={saving?'saving':storageWarning?'failed':'saved'} hidden={!saving&&!storageWarning}>{saving?'트레이 저장 중…':'저장 상태를 확인하세요.'}</p>
     <div className="pos-detection-actions" inert={capturing ? true : undefined}>
+      {cameraReview ? <span className="duplicate-summary" role="status">
+        겹친 박스 {duplicateReview.groups.length}묶음 · 품목 확인 후보 {conflicts}개
+      </span> : duplicateReview && <span className="duplicate-summary" role="status">
+        중복 검토 적용 · {duplicateReview.groups.length}묶음 · 자동 제외 {excludedSingles}개
+      </span>}
       {running && activePreview && <>
         <button className="secondary" disabled={locked || !boxes.length} onClick={()=>freezeLiveDetection()}>현재 인식 결과 수정</button>
         <button disabled={!!confirmationBlock} onClick={confirm}>상품 확정</button>
       </>}
-      {reviewing && <button className="secondary" disabled={locked} onClick={()=>openReview()}>인식 결과 검수</button>}
-      {((reviewPreview && !reviewPreview.photoHidden) || photoFailed) && <button className="text" disabled={locked}
+      {reviewing && <button className="secondary" disabled={locked || photoAnalyzing} onClick={()=>openReview()}>인식 결과 검수</button>}
+      {((reviewPreview && !reviewPreview.photoHidden) || photoFailed) && <button className="text" disabled={locked || photoAnalyzing}
         onClick={()=>{closePhoto();if(photoFailed)setError('');}}>{awaitingCapture ? '촬영 결과 취소' : photoFailed ? '분석하지 못한 사진 닫기' : '사진 분석 결과 닫기'}</button>}
     </div>
     {running && activePreview && confirmationBlock && <p className="muted recognition-note">{confirmationBlock}</p>}
   </section>
   <section className="card cart">
     <div className="card-head"><h2>{checkoutOpen ? '결제' : '장바구니'}</h2><span className="badge">{cart.length}종 · {totalQuantity}개</span></div>
-    {!checkoutOpen && (!photoCart || invalidReview || uncheckedBoxes.some(box=>!box.low)) && <p className="pos-cart-alert muted" role="status">
+    {!checkoutOpen && reviewBlocked && !pending && <button className="duplicate-prompt" disabled={photoAnalyzing} onClick={returnToReview}>
+      미검토 {uncheckedBoxes.length}개 · 결제 전 검수하기
+    </button>}
+    {!checkoutOpen && !reviewBlocked && (!photoCart || invalidReview || uncheckedBoxes.some(box=>!box.low)) && <p className="pos-cart-alert muted" role="status">
       {!photoCart ? '상품별 수량을 99개 이하로 조정하세요.' : invalidReview ? '검수 수량을 확인해 주세요.' : '검수할 인식 결과가 있습니다.'}
     </p>}
     <div className="cart-content">
@@ -574,22 +632,42 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
       <div className="pos-review-list">
     {awaitingCapture && <p className="muted recognition-note">정밀 촬영 · {boxes.length}개 후보의 품목과 수량을 확인하세요.
       {cart.length>0 && ' 상품을 확정하면 기존 장바구니를 교체합니다.'}</p>}
-    {reviewPreview.trial&&<p className="muted recognition-note">시험 모드 · DINO 검토 필요 {pendingReviewCount}개</p>}
-    {reviewPreview.detections.length > 0 && <ul className={`detections detection-review${reviewPreview.trial ? ' detection-review--trial' : ''}`}>{reviewPreview.detections.map((d,i)=>{
-      const id=d.detection_id ?? i+1;
+    {duplicateReview ? <div className="duplicate-guide">
+      {cameraReview ? <strong role="status">정밀 촬영 · 미검토 {uncheckedBoxes.length}개</strong>
+        : <strong role="status">중복 검토 · 미검토 {uncheckedBoxes.length}개 · 자동 제외 {excludedSingles}개</strong>}
+      {conflicts>0 && <p>품목 확인 표시가 있는 빵은 사진과 상품명을 비교한 뒤 승인하세요. 틀리면 품목을 수정하세요.</p>}
+      {duplicateReview.groups.length>0 && <p>묶음별로 사진을 보고 실제 빵에 해당하는 박스만 승인하세요. 여러 빵을 감싼 박스는 제외하세요.</p>}
+      {excludedSingles>0 && <p>자동 제외된 박스가 다른 빵이라면 복원한 뒤 승인하세요.</p>}
+    </div> : reviewPreview.trial&&<p className="muted recognition-note">시험 모드 · DINO 검토 필요 {pendingReviewCount}개</p>}
+    {reviewPreview.detections.length > 0 && <ul className={`detections detection-review${reviewPreview.trial || cameraReview ? ' detection-review--trial' : ''}`}>{reviewRows(reviewPreview).map(({d,id,group})=>{
       const product=reviewProduct(reviewPreview,d,id,products);
       const pendingApproval=needsStaffApproval(reviewPreview,d,id,product);
       const low=needsYoloReview(reviewPreview,d,id,product);
       const quantity=reviewPreview.quantities?.[id] ?? 1;
       const excluded = reviewPreview.excluded?.[id];
-      if (excluded) return <li key={id}>
-        <span>#{id} · 제외됨</span>
-        <button className="text" disabled={!reviewing || locked} onClick={() => updatePhotoReview(previous => ({
+      const single=d.duplicate?.role==='single';
+      const alternative=d.classReview==='competing' && pendingApproval
+        ? reviewPreview.detections.find(other=>other.predicted_class===d.second_class && !other.needs_review) : null;
+      const suggestion=alternative && products.find(p=>p.id===alternative.product_id && p.class_id===alternative.class_id);
+      const groupLabel=group ? `묶음 ${group} · ${d.duplicate.role==='parent'?'전체 영역':'개별 후보'}` : null;
+      const highlight=duplicateReview ? {onMouseEnter:()=>setHighlightId(id),onFocus:()=>setHighlightId(id),
+        onPointerDown:()=>setHighlightId(id),className:highlightId===id?'review-highlight':undefined} : {};
+      if (excluded) return <li key={id} {...highlight}>
+        <span>#{id} · {single ? `${product?.name ?? d.name} · #${d.duplicate.parentId} 안쪽 자동 제외` : '제외됨'}</span>
+        <button className="text" aria-label={`박스 ${id} 복원`} disabled={!reviewing || locked} onClick={() => updatePhotoReview(previous => ({
           ...previous, excluded: { ...previous.excluded, [id]: false },
         }))}>복원</button>
       </li>;
-      return <li key={id}>
+      return <li key={id} {...highlight}>
         <div><strong>#{id} · {product?.name || '미확인 상품'}</strong>
+          {groupLabel && <span className="pos-review-badge">{groupLabel}</span>}
+          {d.classReview && pendingApproval && <span className="pos-review-badge">
+            {d.classReview==='competing' ? '품목 확인 · 다른 후보 있음' : '품목 확인 · 한 개만 인식'}
+          </span>}
+          {suggestion && suggestion.id!==product?.id && <button className="text review-alternative"
+            aria-label={`박스 ${id} ${suggestion.name} 선택`} disabled={locked}
+            onClick={()=>selectBoxProduct(id,suggestion.id)}>{suggestion.name} 선택</button>}
+          {single && <span className="pos-review-badge">#{d.duplicate.parentId} 안쪽 복원</span>}
           {low && <span className="pos-review-badge">확인 필요</span>}
           <p className="muted">{pendingApproval ? '검토 필요 · 수량 및 금액 보류'
             : product ? `단가 ${money(product.price)} · 소계 ${money(product.price * quantity)}` : '품목을 선택해 주세요.'}</p>
@@ -603,22 +681,26 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
           updatePhotoReview(previous => ({
             ...previous, quantities: { ...previous.quantities, [id]: value },
             verified: { ...previous.verified, [id]: null },
+            ...(previous.duplicateReview ? {approved:{...previous.approved,[id]:null}} : {}),
           })))}
         {low && <button className="secondary" aria-label={`박스 ${id} 품목·수량 확인`}
           disabled={locked || quantityDrafts['box-' + id] != null} onClick={()=>updatePhotoReview(previous=>({
             ...previous, verified:{...previous.verified,[id]:product.id},
           }))}>품목·수량 확인</button>}
         {reviewing && pendingApproval && <button className="secondary" aria-label={`박스 ${id} 승인`}
-          disabled={locked || !product || quantityDrafts['box-' + id] != null} onClick={() => updatePhotoReview(previous => ({
-            ...previous, approved: { ...previous.approved, [id]: product.id },
-          }))}>승인</button>}
+          disabled={locked || !product || quantityDrafts['box-' + id] != null} onClick={() => {
+            if(duplicateReview)boxControls.current.get(id)?.focus({preventScroll:true});
+            updatePhotoReview(previous => ({
+              ...previous, approved: { ...previous.approved, [id]: product.id },
+            }));
+          }}>승인</button>}
         {reviewing && <button className="text" aria-label={`박스 ${id} 제외`} disabled={locked}
           onClick={() => {
             setQuantityDraft('box-' + id, null);
             updatePhotoReview(previous => ({
               ...previous, excluded: { ...previous.excluded, [id]: true },
               verified: { ...previous.verified, [id]: null },
-              ...(previous.trial ? {approved:{...previous.approved,[id]:null}} : {}),
+              approved: { ...previous.approved, [id]: null },
             }));
           }}>제외</button>}
       </li>;

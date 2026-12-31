@@ -57,7 +57,8 @@ export function createTrayStore(storage,images=createImageRepository()) {
   function metadataWrite(id,value){try{storage.setItem(trayKey(id,'draft'),JSON.stringify(value));return true;}catch{return false;}}
   const store={
     imageURL,
-    read(id) { if (!memory.has(id)) memory.set(id,readJSON(storage,trayKey(id,'draft'),{}));return memory.get(id); },
+    // Inspecting another tab before closing it must not mark its images as restored.
+    read(id) { return memory.get(id) ?? readJSON(storage,trayKey(id,'draft'),{}); },
     pending(id) { return readJSON(storage,trayKey(id,'pending'),null); },
     restore(id) {
       if(restoring.has(id))return restoring.get(id);
@@ -73,14 +74,24 @@ export function createTrayStore(storage,images=createImageRepository()) {
         let record;
         try{record=await images.get(id);}catch{
           if(saved.hasImages)unresolved.add(id);
-          const draft={...saved,sourceImage:null,preview:null};memory.set(id,draft);
+          const draft={...saved,sourceImage:null,preview:saved.preview?.duplicateReview ? saved.preview : null};memory.set(id,draft);
           return {draft,warning:saved.hasImages?'이미지 보관함을 열 수 없습니다. 장바구니는 유지되며 이미지는 다시 업로드할 수 있습니다.':''};
         }
         const metadata=(record?.metadata?.savedAt||0)>(saved.savedAt||0)?record.metadata:saved;
         clock=Math.max(clock,Number(metadata.savedAt)||0);
         const draft={...metadata,sourceImage:null,preview:null};
         let warning='';
-        if(metadata.hasImages){
+        if(metadata.hasImages && metadata.preview?.duplicateReview){
+          // A delayed image write must never reinstate older approvals or a different tray photo.
+          draft.preview=metadata.preview;
+          if(metadata.preview.analysisId && record?.preview?.analysisId===metadata.preview.analysisId && record.preview.image){
+            if(record.source)draft.sourceImage=imageURL(id,record.source);
+            draft.preview={...metadata.preview,image:imageURL(id,record.preview.image)};
+          }else{
+            unresolved.add(id);
+            warning='최근 사진을 복원하지 못했습니다. 중복 검토 내역은 유지했습니다. 필요하면 사진을 다시 업로드하세요.';
+          }
+        }else if(metadata.hasImages){
           if(record?.source)draft.sourceImage=imageURL(id,record.source);
           if(record?.preview?.image)draft.preview={...record.preview,image:imageURL(id,record.preview.image)};
           if(!draft.sourceImage&&!draft.preview){unresolved.add(id);warning='저장된 이미지를 찾을 수 없습니다. 장바구니는 유지됩니다. 이미지를 다시 업로드하세요.';}
@@ -91,12 +102,14 @@ export function createTrayStore(storage,images=createImageRepository()) {
       restoring.set(id,task);task.then(()=>restoring.delete(id),()=>restoring.delete(id));return task;
     },
     save(id,draft,{replaceImages=false}={}) {
+      // An explicitly discarded review must not reappear after a failed image read.
+      const discardedReview=memory.get(id)?.preview?.duplicateReview && draft.preview===null;
       memory.set(id,draft);
-      if(replaceImages)unresolved.delete(id);
+      if(replaceImages || discardedReview)unresolved.delete(id);
       const version=(versions.get(id)||0)+1;versions.set(id,version);
       const old=readJSON(storage,trayKey(id,'draft'),{});
       if(unresolved.has(id)&&!hasImages(draft)){
-        metadataWrite(id,{...compact(draft),hasImages:true,preview:old.preview||null,imagePending:!!old.imagePending,savedAt:clock=Math.max(Date.now(),clock+1)});
+        metadataWrite(id,{...compact(draft),hasImages:true,preview:draft.preview?.duplicateReview ? draft.preview : old.preview||null,imagePending:!!old.imagePending,savedAt:clock=Math.max(Date.now(),clock+1)});
         return Promise.resolve('이미지를 복원하지 못했습니다. 장바구니는 저장하며 기존 이미지 보관함은 변경하지 않습니다.');
       }
       const migrating=old.storageVersion!==3&&hasImages(old);

@@ -14,7 +14,8 @@ export default function POSWorkspace({products, recognition}) {
     if(paying)return;
     if(trayStore.pending(id)){setMessage('결제 결과 확인이 필요한 트레이입니다. 동일 거래를 재시도한 뒤 닫거나 초기화하세요.');return;}
     if(type==='close'&&workspace.trays.length===1)return;
-    if(trayStore.read(id).cart?.length){setConfirmation({type,id});return;}
+    const draft=trayStore.read(id);
+    if(draft.cart?.length || draft.preview?.duplicateReview){setConfirmation({type,id});return;}
     perform(type,id);
   }
   async function perform(type,id){

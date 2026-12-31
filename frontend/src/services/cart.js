@@ -57,7 +57,8 @@ export function replaceCartProduct(items, id, replacement, products) {
 export function reviewProduct(preview,detection,id,products) {
   const override=preview.review?.[id];
   if(override != null)return products.find(product=>product.id===override);
-  if(detection.needs_review && !detection.staff_review_required)return;
+  // A duplicate flag must not turn an unresolved camera classification into an approvable guess.
+  if(detection.needs_review && (preview.fromCamera || !detection.staff_review_required))return;
   return products.find(product=>product.id===detection.product_id && product.class_id===detection.class_id);
 }
 
