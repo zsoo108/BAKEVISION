@@ -17,8 +17,10 @@ def main():
         for line in sys.stdin.buffer:
             request = json.loads(line)
             try:
-                result = engine.analyze(base64.b64decode(request['image']), request['products'],
-                                        trial=request.get('trial', False))
+                options = {'trial': request.get('trial', False)}
+                if request.get('camera'):
+                    options['camera'] = True
+                result = engine.analyze(base64.b64decode(request['image']), request['products'], **options)
                 response = {'result': result}
             except DomainError as error:
                 response = {'error': {'status': error.status, 'code': error.code, 'message': error.message}}

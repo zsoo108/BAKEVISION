@@ -7,18 +7,23 @@ import os
 import threading
 import warnings
 from decimal import Decimal
+from functools import cached_property
 from math import ceil, floor
+from numbers import Integral, Real
 from pathlib import Path
 from time import perf_counter
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from backend.catalog import ACTIVE_CLASSES
 from backend.database.store import DomainError
 
 PIL_OPEN = Image.open
 CONFIG = json.loads(Path(__file__).with_name('dino_clip_config.json').read_text(encoding='utf-8'))
 TRIAL_CONFIG = {**CONFIG, 'box_threshold': 0.15, 'max_area_ratio': 0.30, 'nms_iou': 0.55}
 STAFF_REVIEW_CONFIDENCE = 0.20
+CAMERA_ALTERNATIVE_MIN_PROBABILITY = 0.45
+CAMERA_DETECTOR_SIZE = {'shortest_edge': 640, 'longest_edge': 1067}
 CLASS_IDS = {name: index for index, name in enumerate((
     'bagel', 'croissant', 'custardcreambread', 'pizzabread', 'redbeanbread',
     'saltbread', 'soboro', 'whitebread', 'chocolatemuffin',
@@ -61,6 +66,26 @@ def filter_detection_boxes(boxes, scores, width, height, nms, counts=None, *, co
     return boxes[keep], scores[keep]
 
 
+def camera_detection_boxes(boxes, scores, width, height, nms, counts, *, config=CONFIG):
+    """Recover a single close-up discarded by the tray area limit, without another DINO pass."""
+    normal, confidence = filter_detection_boxes(boxes, scores, width, height, nms, counts, config=config)
+
+    def area_ratio(box):
+        return float((box[2] - box[0]) * (box[3] - box[1])) / (width * height)
+
+    if len(normal) > 1 or (len(normal) and area_ratio(normal[0]) >= 0.05):
+        return normal, confidence
+    expanded_counts = {}
+    large, values = filter_detection_boxes(
+        boxes, scores, width, height, nms, expanded_counts, config={**config, 'max_area_ratio': 0.75},
+    )
+    if (len(large) == 1 and area_ratio(large[0]) > config['max_area_ratio']
+            and values[0] >= 0.30 and (not len(normal) or values[0] > confidence[0])):
+        counts.update(expanded_counts)
+        return large, values
+    return normal, confidence
+
+
 def clip_class_vectors(text_features, group_sizes):
     import torch
     from torch.nn.functional import normalize
@@ -91,7 +116,7 @@ class DinoClip:
             raise DomainError(503, 'dino_clip_unavailable', '사진 분석용 로컬 모델 폴더를 먼저 설정하세요.')
         return LocalRunner(*paths, clip_prompt_sets=self.clip_prompt_sets)
 
-    def analyze(self, content, products, *, trial=False):
+    def analyze(self, content, products, *, trial=False, camera=False):
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter('error', Image.DecompressionBombWarning)
@@ -116,7 +141,11 @@ class DinoClip:
                 self.runner = self.runner_factory()
                 load_ms = (perf_counter() - started) * 1000
             started = perf_counter()
-            predictions = self.runner(image, trial=True) if trial else self.runner(image)
+            options = {'trial': True} if trial else {}
+            if camera:
+                options['camera'] = True
+            predictions = self.runner(image, **options)
+            suggestions = getattr(self.runner, 'camera_suggestions', None) if camera else None
             inference_ms = (perf_counter() - started) * 1000
             stage_counts = getattr(self.runner, 'stage_counts', None)
             after = process.memory_info().rss
@@ -129,6 +158,9 @@ class DinoClip:
             self.lock.release()
 
         catalog = {product['class_id']: product for product in products}
+        notices = []
+        if camera and predictions and suggestions is None:
+            notices.append('카메라 보조 분류기를 사용할 수 없어 기본 정밀 인식 결과만 표시합니다.')
         detections = []
         for index, (box, score, first, second) in enumerate(predictions, 1):
             first_name, first_score = first
@@ -154,12 +186,20 @@ class DinoClip:
             )
             if trial:
                 detection['staff_review_required'] = staff_review
+            if suggestions:
+                other_id, probability = suggestions[index - 1]
+                other = catalog.get(other_id)
+                if (other and other_id in ACTIVE_CLASSES and other_id != class_id
+                        and probability >= CAMERA_ALTERNATIVE_MIN_PROBABILITY):
+                    detection['camera_alternative'] = dict(
+                        class_id=other_id, product_id=other['id'], name=other['name'], probability=probability,
+                    )
             detections.append(detection)
         output = io.BytesIO()
         image.save(output, format='JPEG', quality=92)
         return dict(
             engine='dino_clip', image='data:image/jpeg;base64,' + base64.b64encode(output.getvalue()).decode(),
-            width=image.width, height=image.height, detections=detections, warnings=[], items=[],
+            width=image.width, height=image.height, detections=detections, warnings=notices, items=[],
             stage_counts=stage_counts,
             **({'trial': True} if trial else {}),
             metrics=dict(model_load_ms=load_ms, inference_ms=inference_ms,
@@ -194,16 +234,66 @@ class LocalRunner:
         with torch.inference_mode():
             self.class_vectors = clip_class_vectors(self.clip.get_text_features(**text), self.group_sizes)
 
-    def __call__(self, image, *, trial=False):
-        config = TRIAL_CONFIG if trial else CONFIG
+    @cached_property
+    def camera_class_vectors(self):
+        # Preserve the catalog order and reuse unchanged text embeddings.
+        overrides = CONFIG['camera_prompt_sets']
+        indices = [i for i, name in enumerate(self.classes) if name in overrides]
+        if not indices:
+            return self.class_vectors
+        groups = [overrides[self.classes[i]] for i in indices]
+        prompts = [prompt for group in groups for prompt in group]
+        text = self.clip_processor(text=prompts, padding=True, return_tensors='pt')
         with self.torch.inference_mode():
-            inputs = self.dino_processor(images=image, text=config['dino_prompt'], return_tensors='pt')
+            vectors = self.class_vectors.clone()
+            vectors[indices] = clip_class_vectors(self.clip.get_text_features(**text), [len(g) for g in groups])
+        return vectors
+
+    @cached_property
+    def camera_advisor(self):
+        try:
+            from backend.services.camera_advisor import load_advisor
+            return load_advisor()
+        except Exception:
+            return None
+
+    def _camera_predictions(self, batches):
+        # Reuse CLIP's crop features in detection order. A failed optional model
+        # must not shift alternatives to another box or discard the base result.
+        if not batches or self.camera_advisor is None:
+            return None
+        try:
+            features = batches[0] if len(batches) == 1 else self.torch.cat(batches, dim=0)
+            predictions = self.camera_advisor.predict(features)
+            if len(predictions) != len(features):
+                return None
+            checked = []
+            for class_id, probability in predictions:
+                if (not isinstance(class_id, Integral) or isinstance(class_id, bool)
+                        or not isinstance(probability, Real) or isinstance(probability, bool)
+                        or not 0 <= probability <= 1):
+                    return None
+                checked.append((int(class_id), float(probability)))
+            return checked
+        except Exception:
+            return None
+
+    def __call__(self, image, *, trial=False, camera=False):
+        config = TRIAL_CONFIG if trial else CONFIG
+        # Keep small frames, uploads and trial runs on the original pipeline.
+        use_camera_profile = camera and not trial and min(image.size) >= CAMERA_DETECTOR_SIZE['shortest_edge']
+        resize = {'size': CAMERA_DETECTOR_SIZE} if use_camera_profile else {}
+        self.camera_suggestions = None
+        batches = []
+        with self.torch.inference_mode():
+            inputs = self.dino_processor(images=image, text=config['dino_prompt'], return_tensors='pt', **resize)
             found = self.dino_processor.post_process_grounded_object_detection(
                 self.dino(**inputs), inputs.input_ids, box_threshold=config['box_threshold'],
                 text_threshold=config['text_threshold'], target_sizes=[(image.height, image.width)],
             )[0]
             self.stage_counts = {'dino_after_thresholds': len(found['boxes'])}
-            boxes, scores = filter_detection_boxes(
+            filter_boxes = camera_detection_boxes if use_camera_profile else filter_detection_boxes
+            boxes, scores = filter_boxes(
                 found['boxes'], found['scores'], image.width, image.height, self.nms,
                 counts=self.stage_counts, config=config,
             )
@@ -214,10 +304,15 @@ class LocalRunner:
                          for x1, y1, x2, y2 in coords[start:start + 16]]
                 pixels = self.clip_processor(images=crops, return_tensors='pt')
                 features = self.clip.get_image_features(**pixels)
-                relative = clip_relative_scores(features, self.class_vectors, self.clip.logit_scale)
+                if camera:
+                    batches.append(features)
+                vectors = self.camera_class_vectors if use_camera_profile else self.class_vectors
+                relative = clip_relative_scores(features, vectors, self.clip.logit_scale)
                 values, ranks = relative.topk(2, dim=1)
                 for offset, (pair, indices) in enumerate(zip(values.tolist(), ranks.tolist())):
                     idx = start + offset
                     detections.append((coords[idx], float(scores[idx]),
                                        (self.classes[indices[0]], pair[0]), (self.classes[indices[1]], pair[1])))
+            if camera:
+                self.camera_suggestions = self._camera_predictions(batches)
             return detections

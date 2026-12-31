@@ -10,6 +10,7 @@ function cameraConflicts(detections) {
   }
   const repeated = [...counts.values()].some(n => n >= 2);
   return d => {
+    if (d?.camera_alternative && d.camera_alternative.product_id !== d.product_id) return 'advisor';
     if (!repeated || !d?.predicted_class || d.product_id == null || d.needs_review ||
         !Number.isFinite(d.score_gap) || d.score_gap >= REVIEW_MARGIN) return;
     if (d.second_class !== d.predicted_class && counts.get(d.second_class) >= 2) return 'competing';

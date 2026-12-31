@@ -127,12 +127,15 @@ def create_app(db_path=None):
             file.file.close()
 
     @app.post('/api/detect/dino-clip')
-    def detect_dino_clip(file: UploadFile = File(...), trial: bool = Form(False)):
+    def detect_dino_clip(file: UploadFile = File(...), trial: bool = Form(False), camera: bool = Form(False)):
         try:
             content = file.file.read(10 * 1024 * 1024 + 1)
             if len(content) > 10 * 1024 * 1024:
                 raise DomainError(413, 'file_too_large', '파일은 최대 10MiB입니다.')
-            return app.state.dino_clip.analyze(content, store.products(), trial=trial)
+            options = {'trial': trial}
+            if camera:
+                options['camera'] = True
+            return app.state.dino_clip.analyze(content, store.products(), **options)
         finally:
             file.file.close()
 

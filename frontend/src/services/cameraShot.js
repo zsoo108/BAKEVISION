@@ -43,3 +43,59 @@ export function cameraLayout(rows, width, height) {
   }
   return edge.length || close.size ? { edge, close: [...close] } : null;
 }
+
+// Sample only a thumbnail in the browser. Compare to the start of the hold
+// as well as watching video time, so slow drift and a stalled stream don't fire.
+export function createStillnessCheck() {
+  let anchor, since, last;
+  return (pixels, seconds) => {
+    if (!Number.isFinite(seconds) || seconds === last) return false;
+    if (seconds < last || seconds - last > .6) anchor = null;
+    last = seconds;
+    const gray = new Uint8Array(pixels.length / 4);
+    let dark = 255, bright = 0, total = 0, changed = 0;
+    for (let i=0; i<gray.length; i++) {
+      const p = i*4;
+      const value = (pixels[p] + 2*pixels[p+1] + pixels[p+2]) >> 2;
+      gray[i] = value;
+      dark = Math.min(dark, value);
+      bright = Math.max(bright, value);
+      if (anchor) {
+        const diff = Math.abs(value - anchor[i]);
+        total += diff;
+        if (diff > 20) changed++;
+      }
+    }
+    if (bright - dark < 24) {
+      anchor = null;
+      return false;
+    }
+    if (!anchor || anchor.length !== gray.length || total > 6*gray.length || changed > .02*gray.length) {
+      since = seconds;
+      anchor = gray;
+      return false;
+    }
+    return seconds - since >= 1.2;
+  };
+}
+
+export function watchCamera(video, takeShot, onError) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 48;
+  canvas.height = 36;
+  const context = canvas.getContext('2d', {willReadFrequently:true});
+  const ready = createStillnessCheck();
+  const timer = setInterval(()=>{
+    if (!video?.videoWidth || video.readyState < 2 || video.paused || document.hidden) return;
+    try {
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      if (!ready(context.getImageData(0,0,canvas.width,canvas.height).data, video.currentTime)) return;
+      clearInterval(timer);
+      takeShot();
+    } catch {
+      clearInterval(timer);
+      onError();
+    }
+  }, 200);
+  return ()=>clearInterval(timer);
+}

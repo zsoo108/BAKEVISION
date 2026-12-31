@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cameraLayout, captureFrame } from './cameraShot.js';
+import { cameraLayout, captureFrame, createStillnessCheck } from './cameraShot.js';
 
 test('capture copies the current raw frame before the stream stops, with no upscaling', async () => {
   for (const [w, h, outW, outH] of [[500, 375, 500, 375], [1080, 1920, 900, 1600]]) {
@@ -52,4 +52,29 @@ test('framing hints distinguish the frame edge and nested boxes, and skip invali
   assert.equal(cameraLayout([],300,200),null);
   assert.equal(cameraLayout([outer],null,200),null);
   assert.equal(cameraLayout([row(1,[]),row(2,[2,4,NaN,6]),row(3,[8,0,5,6])],300,200),null);
+});
+
+function frame(level=60) {
+  return Uint8ClampedArray.from({length:400}, (_,i)=>i%4===3 ? 255 : i<200 ? level : level+70);
+}
+
+test('auto capture needs a stable moving video clock and tolerates slight noise', () => {
+  const ready = createStillnessCheck();
+  for (const t of [0,.2,.4,.6,.8,1]) assert.equal(ready(frame(60+Math.round(t*3)),t),false);
+  assert.equal(ready(frame(),1.25),true);
+  assert.equal(ready(frame(),1.25),false);
+  assert.equal(ready(frame(),3),false);
+  assert.equal(ready(frame(),.1),false);
+});
+
+test('blank video, motion and slow movement cannot trigger automatic analysis', () => {
+  const ready = createStillnessCheck();
+  for (let i=0;i<10;i++) assert.equal(ready(new Uint8Array(400),i*.2),false);
+  for (let i=0;i<10;i++) assert.equal(ready(frame(60+i*2),2+i*.2),false);
+  const moved = frame(78);
+  moved.fill(200,0,16);
+  assert.equal(ready(moved,4),false);
+  assert.equal(ready(moved,4.5),false);
+  assert.equal(ready(moved,5),false);
+  assert.equal(ready(moved,5.25),true);
 });

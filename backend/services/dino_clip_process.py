@@ -30,7 +30,7 @@ class DinoClipProcess:
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
 
-    def analyze(self, content, products, *, trial=False):
+    def analyze(self, content, products, *, trial=False, camera=False):
         if not self.lock.acquire(blocking=False):
             raise DomainError(429, 'dino_clip_busy', '이전 사진을 분석 중입니다. 잠시 후 다시 시도하세요.')
         try:
@@ -38,6 +38,8 @@ class DinoClipProcess:
                 self.close()
                 self._start()
             request = {'image': base64.b64encode(content).decode('ascii'), 'products': products, 'trial': trial}
+            if camera:
+                request['camera'] = True
             self.process.stdin.write(json.dumps(request).encode('ascii') + b'\n')
             self.process.stdin.flush()
             response = json.loads(self.process.stdout.readline())

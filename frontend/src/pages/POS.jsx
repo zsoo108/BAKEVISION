@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, post, money } from '../services/api';
-import { cameraLayout, captureFrame } from '../services/cameraShot';
+import { cameraLayout, captureFrame, watchCamera } from '../services/cameraShot';
 import { addCartItems, confirmDetection, changeQuantity, parseQuantity, reconcilePhotoCart, replaceCartProduct, needsStaffApproval, needsYoloReview, reviewProduct, resolvePhotoProducts, summarizeDetection, visibleDetections } from '../services/cart';
 import ProductPicker, { ProductImage } from '../components/ProductPicker';
 import SidebarIcon from '../components/SidebarIcon';
@@ -78,6 +78,7 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
   const boxControls=useRef(new Map());
   const reviewDialog=useRef(null), focusBox=useRef(null), paymentWarning=useRef(null), finalPayment=useRef(null);
   const [livePreview,setLivePreview]=useState(null);
+  const [autoCamera,setAutoCamera]=useState(false);
   const [capturing,setCapturing]=useState(false);
   const captureCanvas=useRef(null);
   const liveFrame=useRef(null), starting=useRef(false);
@@ -103,7 +104,7 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
   const reconcilesCart = preview?.autoCart === true || preview?.reconcileCart === true;
   const reviewing = !!reviewPreview;
   const photoFailed = !running && !detecting && !!sourceImage && !preview;
-  const cartLocked = locked || awaitingCapture || (reviewing && !confirmed && !reconcilesCart) || photoFailed || photoAnalyzing;
+  const cartLocked = locked || autoCamera || awaitingCapture || (reviewing && !confirmed && !reconcilesCart) || photoFailed || photoAnalyzing;
   const invalidCart = cart.some(item => quantityDrafts['cart-' + item.product_id] != null);
   const invalidReview = savedBoxes.some(({ id }) => quantityDrafts['box-' + id] != null) ||
     (preview?.manualItems ?? []).some(item => quantityDrafts['manual-' + item.product_id] != null);
@@ -131,7 +132,7 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
   const conflicts=cameraReview ? reviewPreview.detections.filter(d=>d.classReview).length : 0;
   const excludedSingles=duplicateReview?.singles.filter(({childId})=>reviewPreview.excluded?.[childId]).length ?? 0;
   const reviewBlocked=!!preview?.duplicateReview && uncheckedBoxes.length>0;
-  const canPay = !paying && (!!pending || (!awaitingCapture && !!quote && !!cart.length && cartPricesReady && !photoFailed && !photoAnalyzing &&
+  const canPay = !paying && (!!pending || (!autoCamera && !awaitingCapture && !!quote && !!cart.length && cartPricesReady && !photoFailed && !photoAnalyzing &&
     !invalidCart && !invalidReview && !photoNeedsSync && !reviewBlocked));
   const checkoutOpen=paymentStep==='checkout';
   const pendingReviewCount=boxes.filter(({detection,id})=>
@@ -181,7 +182,7 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
     setCapturing(false);
     setLivePreview(null);
     if(video.current) video.current.srcObject=null;
-    setRunning(false); setDetecting(false);
+    setRunning(false); setAutoCamera(false); setDetecting(false);
   }
   useEffect(()=>{ mounted.current=true; return ()=>{ mounted.current=false; generation.current++; controller.current?.abort(); stream.current?.getTracks().forEach(t=>t.stop()); }; },[]);
   useEffect(()=>{
@@ -205,6 +206,7 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
       if(!mounted.current || token!==generation.current)return;
       const form=new FormData(); form.append('file',blob,'frame.jpg');
       if(engine==='yolo')form.append('confidence',String(confidenceRef.current));
+      if(isCapture)form.append('camera','true');
       if(engine==='dino_clip_trial')form.append('trial','true');
       const result=await api(isPhotoDino?'/detect/dino-clip':'/detect',{method:'POST',body:form,signal:abort.signal});
       if(!mounted.current || token!==generation.current)return;
@@ -213,7 +215,7 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
           setError('빵을 찾지 못했습니다. 빵 사이를 띄우고 다시 촬영하세요. 기존 장바구니는 유지됩니다.');
           return;
         }
-        const checked=applyDuplicateReview({...result,engine:'dino_clip',fromCamera:true,autoCart:false});
+        const checked=applyDuplicateReview({...result,engine:'dino_clip',fromCamera:true,autoCamera,autoCart:false});
         const image=trayStore.imageURL(trayId,blob);
         clearReviewDrafts();
         setSourceImage(image);
@@ -254,9 +256,9 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
       }
     }
   }
-  async function start() {
-    if(starting.current || stream.current || busy.current || locked)return;
-    stop(); starting.current=true; setError(''); setNotice(''); const token=generation.current;
+  async function start(automatic=false) {
+    if(starting.current || stream.current || busy.current || locked || (automatic && captureBlocked))return;
+    stop(); starting.current=true; setAutoCamera(automatic); setError(''); setNotice(''); const token=generation.current;
     try {
       if(!navigator.mediaDevices?.getUserMedia) throw new Error('카메라는 localhost 또는 HTTPS에서 지원됩니다. 사진 업로드를 사용하세요.');
       const media=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:960},height:{ideal:720}},audio:false});
@@ -271,6 +273,15 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
   }
   useEffect(()=>{
     if(!running)return; const token=generation.current;
+    if(autoCamera){
+      if(captureBlocked)return;
+      // Never gate a 14-product capture on the 8-product YOLO preview.
+      return watchCamera(video.current, ()=>{
+        if(mounted.current && token===generation.current)capture();
+      }, ()=>{
+        if(mounted.current && token===generation.current)setError('자동 촬영을 시작하지 못했습니다. 촬영 버튼을 눌러 주세요.');
+      });
+    }
     const canvas=document.createElement('canvas');
     const context=canvas.getContext('2d');
     if(!context)return;
@@ -290,7 +301,7 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
       },'image/jpeg',.85);
     },750);
     return()=>clearInterval(timer);
-  },[running]);
+  },[running,autoCamera,captureBlocked]);
 
   function capture() {
     if(!running || !stream.current || captureBlocked || capturing)return;
@@ -519,7 +530,8 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
   {storageWarning&&<p role="alert" className="error">{storageWarning}</p>}
   {error && <p role="alert" className="error">{error}</p>}{notice && <p role="status" className="success">{notice}</p>}
   <div className="pos-grid"><section className="card recognition" inert={checkoutOpen ? true : undefined}><div className="card-head"><h2>상품 인식</h2><span className="badge" role="status">
-      {capturing ? '촬영 사진 정밀 분석 중…' : detecting ? (running ? '상품 인식 중' : '사진 분석 중…')
+      {capturing ? '촬영 사진 정밀 분석 중…' : autoCamera ? (running ? '자동 촬영 대기' : '카메라 연결 중…')
+        : detecting ? (running ? '상품 인식 중' : '사진 분석 중…')
         : activePreview && !activePreview.photoHidden ? `인식 후보 ${boxes.length}개`
         : running ? '카메라 작동 중' : '카메라 대기'}
     </span></div>
@@ -527,20 +539,33 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
       <video ref={video} muted playsInline aria-label="웹캠 영상" className={running?'':'inactive'}/>
       <canvas ref={captureCanvas} className="detection-image" aria-label="정밀 분석 중인 촬영 사진" style={{display:capturing?'block':'none'}}/>
       {!running && !capturing && ((!preview && !sourceImage) || preview?.photoHidden) &&
-        <p className="empty camera-placeholder">카메라를 시작하면 실시간 미리보기와 정밀 촬영을 사용할 수 있습니다.</p>}
+        <p className="empty camera-placeholder">빵 사이를 띄워 놓고 자동 촬영을 시작하세요.</p>}
       {!capturing && photo && <img className="detection-image" src={photo} alt="빵 분석 이미지"/>}
       {!capturing && activePreview && !(!running && preview?.photoHidden) && renderBoxes(reviewing && !locked && !photoAnalyzing ? openReview : undefined)}
     </div>
     {!capturing && activePreview?.warnings.map(w=><p className="error" key={w}>{w}</p>)}
     <div className="actions">
-      {running ? <button onClick={capture} disabled={captureBlocked}>촬영 후 정밀 인식</button>
-        : <button onClick={start} disabled={photoAnalyzing || locked || awaitingCapture}>카메라 시작{yoloCount ? ` (${yoloCount}종)` : ''}</button>}
+      {running ? <button onClick={capture} disabled={captureBlocked}>{autoCamera ? '지금 촬영' : '촬영 후 정밀 인식'}</button>
+        : <>
+          <button onClick={()=>start(true)} disabled={autoCamera || photoAnalyzing || captureBlocked || awaitingCapture}>
+            {preciseCount ? `${preciseCount}종 자동 촬영` : '자동 촬영'}
+          </button>
+          <button className="secondary" onClick={()=>start()} disabled={autoCamera || photoAnalyzing || locked || awaitingCapture}>
+            카메라 시작{yoloCount ? ` (${yoloCount}종 미리보기)` : ''}
+          </button>
+        </>}
       <button className="secondary" onClick={stop} disabled={(photoAnalyzing && !capturing) || locked}>{capturing?'분석 취소':'중지'}</button>
+    </div>
+    {autoCamera && running && <p className="muted recognition-note" role="status">
+      빵 전체를 화면에 담고 잠시 멈춰 주세요. 약 1.2초간 화면이 안정되면 한 장을 촬영해 정밀 인식합니다.
+    </p>}
+    {!running && !awaitingCapture && uncheckedBoxes.length>0 && <p className="muted recognition-note">이전 인식 결과를 검수하면 자동 촬영할 수 있습니다.</p>}
+    <div className="actions camera-test-upload" inert={autoCamera ? true : undefined}>
       <label>사진 분석 방식 <select aria-label="사진 분석 방식" value={photoMode} onChange={e=>setPhotoMode(e.target.value)} disabled={photoAnalyzing || locked}><option value="yolo">빠른 인식{yoloCount ? ` (${yoloCount}종)` : ''}</option><option value="dino_clip">정밀 인식{preciseCount ? ` (후보 ${preciseCount}종)` : ''}</option><option value="dino_clip_trial">정밀 인식 (시험 모드)</option></select></label>
       <label className="upload">사진 업로드<input type="file" accept="image/jpeg,image/png" disabled={photoAnalyzing || locked || awaitingCapture} onChange={e=>{const f=e.target.files?.[0];if(f)upload(f);e.target.value='';}}/></label>
     </div>
     {running && <CameraHint layout={layout} live/>}
-    {running && <p className="muted recognition-note">{awaitingCapture
+    {running && (!autoCamera || awaitingCapture) && <p className="muted recognition-note">{awaitingCapture
       ? '새 촬영에 성공하면 이전 검수 내역이 교체됩니다. 이전 결과로 돌아가려면 중지를 누르세요.'
       : uncheckedBoxes.length
       ? '촬영하려면 카메라를 중지하고 이전 인식 결과를 먼저 검수하세요.'
@@ -657,7 +682,7 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
       <CameraHint layout={layout}/>
       <button className="secondary" disabled={locked || photoAnalyzing} onClick={()=>{
         setReviewOpen(false);
-        start();
+        start(reviewPreview.autoCamera===true);
       }}>다시 촬영</button>
     </div>}
     {duplicateReview ? <div className="duplicate-guide">
@@ -674,8 +699,8 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
       const quantity=reviewPreview.quantities?.[id] ?? 1;
       const excluded = reviewPreview.excluded?.[id];
       const single=d.duplicate?.role==='single';
-      const alternative=d.classReview==='competing' && pendingApproval
-        ? reviewPreview.detections.find(other=>other.predicted_class===d.second_class && !other.needs_review) : null;
+      const alternative=pendingApproval && (d.classReview==='advisor' ? d.camera_alternative
+        : d.classReview==='competing' && reviewPreview.detections.find(other=>other.predicted_class===d.second_class && !other.needs_review));
       const suggestion=alternative && products.find(p=>p.id===alternative.product_id && p.class_id===alternative.class_id);
       const groupLabel=group ? `묶음 ${group} · ${d.duplicate.role==='parent'?'전체 영역':'개별 후보'}` : null;
       const highlight=duplicateReview ? {onMouseEnter:()=>setHighlightId(id),onFocus:()=>setHighlightId(id),
@@ -690,7 +715,8 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
         <div><strong>#{id} · {product?.name || '미확인 상품'}</strong>
           {groupLabel && <span className="pos-review-badge">{groupLabel}</span>}
           {d.classReview && pendingApproval && <span className="pos-review-badge">
-            {d.classReview==='competing' ? '품목 확인 · 다른 후보 있음' : '품목 확인 · 한 개만 인식'}
+            {d.classReview==='advisor' ? '품목 확인 · 보조 모델과 다름' :
+              d.classReview==='competing' ? '품목 확인 · 다른 후보 있음' : '품목 확인 · 한 개만 인식'}
           </span>}
           {suggestion && suggestion.id!==product?.id && <button className="text review-alternative"
             aria-label={`박스 ${id} ${suggestion.name} 선택`} disabled={locked}

@@ -1,0 +1,78 @@
+"""Build local camera test clips. Never use the labels to crop the input image."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PIL import Image, ImageOps
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = ROOT / "experiments/yolo11n_bread14_spaced_20261231/run_01/manifest.json"
+EXTRA = ROOT / "experiments/bread6_trays_20261231/dataset/manifest.json"
+WIDTH, HEIGHT = 960, 720
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def make_clip(dest, name, rows):
+    # Place whole held-out photographs on a neutral frame, preserving aspect ratio.
+    frame = np.full((HEIGHT, WIDTH, 3), 210, dtype=np.uint8)
+    truth = []
+    cols = 2 if len(rows) > 1 else 1
+    width, height = WIDTH // cols, HEIGHT // cols
+    for index, (row, boxes) in enumerate(rows):
+        src = ROOT / row["path"]
+        if hashlib.sha256(src.read_bytes()).hexdigest() != row["image_sha256"]:
+            raise ValueError("Test image changed")
+        with Image.open(src) as original:
+            image = ImageOps.exif_transpose(original).convert("RGB")
+        scale = min(width / image.width, height / image.height)
+        w, h = round(scale * image.width), round(scale * image.height)
+        x, y = index % cols * width + (width - w) // 2, index // cols * height + (height - h) // 2
+        frame[y:y+h, x:x+w] = cv2.resize(np.asarray(image), (w, h), interpolation=cv2.INTER_AREA)
+        for a, b, c, d in boxes:
+            truth.append(dict(class_id=row["class_id"], box=[x+w*a, y+h*b, x+w*c, y+h*d]))
+    pixels = cv2.cvtColor(frame, cv2.COLOR_RGB2YUV_I420).tobytes()
+    with (dest / (name + ".y4m")).open("xb") as stream:
+        stream.write(f"YUV4MPEG2 W{WIDTH} H{HEIGHT} F12:1 Ip A1:1 C420jpeg\n".encode("ascii"))
+        for _ in range(3):
+            stream.write(b"FRAME\n" + pixels)
+    return dict(name=name, truth=truth)
+
+
+def prepare(dest):
+    sources = read(SOURCE)["sources"]
+    seen = {row["sha256"] for row in sources if row["split"] != "test"}
+    first = {}
+    for row in sources:
+        if row["split"] == "test":
+            if row["sha256"] in seen:
+                raise ValueError("Overlapping source splits")
+            first.setdefault(row["class_id"], row)
+    ids = sorted(first)
+    if ids != [0, 1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 17, 19]:
+        raise ValueError("Unexpected class mapping")
+    dest.mkdir(parents=True, exist_ok=False)
+    fixtures = []
+    for group in (ids[:4], ids[4:8], ids[8:11], ids[11:]):
+        rows = [(first[c], [first[c]["box"]]) for c in group]
+        fixtures.append(make_clip(dest, "panel-" + str(group[0]), rows))
+    for row in read(EXTRA)["records"]:
+        if row["split"] != "test":
+            continue
+        boxes = [[v / size for v, size in zip(box, (row["width"], row["height"]) * 2)]
+                 for box in row["boxes"]]
+        source = dict(path=row["source"], image_sha256=row["sha256"], class_id=row["class_id"])
+        fixtures.append(make_clip(dest, "tray-" + row["id"], [(source, boxes)]))
+    (dest / "cases.json").write_text(json.dumps(fixtures, indent=2), encoding="utf8")
+    print(len(fixtures), "camera inputs for", len(first), "classes")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("dest", type=Path)
+    prepare(parser.parse_args().dest)

@@ -234,6 +234,24 @@ test('ties preserve detector order and a removed box cannot suppress a third box
 const capture = detections => ({engine: 'dino_clip', fromCamera: true, detections});
 const catalog = [{id: 2, class_id: 1, price: 3500}, {id: 9, class_id: 8, price: 3000}];
 
+test('a camera classifier disagreement never changes a label or charges a suggested product automatically', () => {
+  const camera_alternative = {class_id: 8, product_id: 9, probability: .94};
+  const bread = {product_id: 2, class_id: 1, camera_alternative};
+  const review = applyDuplicateReview(capture([bread]));
+  assert.equal(review.detections[0].classReview, 'advisor');
+  assert.equal(review.detections[0].product_id, 2);
+  assert.equal(summarizeDetection(review, catalog).total, 0);
+  assert.equal(resolvePhotoProducts(review, catalog), null);
+  assert.equal(summarizeDetection({...review,approved:{1:2}}, catalog).total, 3500);
+  const corrected = {...review,review:{1:9}};
+  assert.equal(resolvePhotoProducts(corrected, catalog), null);
+  assert.equal(summarizeDetection({...corrected,approved:{1:9}}, catalog).total, 3000);
+  const unknown = applyDuplicateReview(capture([{camera_alternative, needs_review:true}]));
+  assert.equal(resolvePhotoProducts({...unknown,approved:{1:9}}, catalog),null);
+  const trial = applyDuplicateReview(trialPhoto([bread]));
+  assert.equal(trial.detections[0].classReview,undefined);
+});
+
 test('a precision capture holds both nested boxes and never discards the smaller bread', () => {
   const input = capture([trialBread([0, 0, 20, 20], 19), trialBread([11, 0, 21, 10], 41)]);
   const result = applyDuplicateReview(input);

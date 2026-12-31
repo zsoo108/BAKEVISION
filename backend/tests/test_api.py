@@ -12,6 +12,58 @@ from backend.services.dino_clip import DinoClip, photo_clip_configuration
 
 
 class ApiTests(unittest.TestCase):
+    def test_camera_suggestions_are_optional_and_preserve_primary_result(self):
+        def runner(image, *, trial=False, camera=False):
+            runner.camera_suggestions = [(19, .45), (19, .449), (1, .95), (9, .8), (99, .8)] if camera else None
+            return [([1, 1, 12, 12], .19, ('croissant', .31), ('pizzabread', .30))] * 5
+
+        products = [
+            dict(id=2, class_id=1, name='크루아상', price=3500),
+            dict(id=10, class_id=9, name='비활성', price=3200),
+            dict(id=20, class_id=19, name='프레첼', price=3000),
+        ]
+        png = BytesIO()
+        Image.new('RGB', (24, 24)).save(png, 'PNG')
+        files = {'file': ('frame.png', png.getvalue(), 'image/png')}
+        app = create_app()
+        app.state.dino_clip = DinoClip(lambda: runner)
+        # No lifespan or database is needed for this multipart request.
+        client = TestClient(app)
+        self.addCleanup(client.close)
+        with patch.object(app.state.store, 'products', return_value=products):
+            def detect(**options):
+                response = client.post('/api/detect/dino-clip', files=files, data=options)
+                self.assertEqual(response.status_code, 200)
+                return response.json()
+
+            plain = detect()
+            camera = detect(camera='true')
+            trial = detect(camera='true', trial='true')
+            self.assertEqual(detect(camera='false')['detections'], plain['detections'])
+        self.assertNotIn('camera_alternative', plain['detections'][0])
+        self.assertEqual(camera['items'], [])
+        self.assertEqual(camera['warnings'], [])
+        self.assertEqual(camera['detections'][0].pop('camera_alternative'),
+                         dict(class_id=19, product_id=20, name='프레첼', probability=.45))
+        self.assertEqual(camera['detections'], plain['detections'])
+        self.assertTrue(camera['detections'][0]['needs_review'])
+        self.assertNotIn('staff_review_required', camera['detections'][0])
+        self.assertTrue(trial['detections'][0]['staff_review_required'])
+        self.assertEqual(trial['detections'][0]['camera_alternative']['class_id'], 19)
+
+    def test_camera_without_advisor_keeps_unregistered_result_unpriced(self):
+        png = BytesIO()
+        Image.new('RGB', (24, 24)).save(png, 'PNG')
+        model = DinoClip(lambda: lambda image, **kwargs: [
+            ([1, 1, 12, 12], .8, ('unknown', .9), ('croissant', .1)),
+        ])
+        result = model.analyze(png.getvalue(), [], camera=True)
+        self.assertTrue(result['warnings'])
+        self.assertTrue(result['detections'][0]['needs_review'])
+        self.assertIsNone(result['detections'][0]['product_id'])
+        self.assertNotIn('camera_alternative', result['detections'][0])
+        self.assertEqual(model.analyze(png.getvalue(), [])['warnings'], [])
+
     def test_dino_clip_maps_and_flags_boxes_without_creating_cart_items(self):
         def runner_factory():
             loads.append(1)

@@ -7,6 +7,28 @@
   "max_area_ratio": 0.2,
   "min_relative_area": 0.15,
   "dino_prompt": "bread. bread roll. pastry. croissant. bagel. bun. custard bread. pizza bread. salt bread. red bean bun. streusel bread. sandwich loaf. chocolate muffin. muffin.  chocolate chip muffin.",
+  "camera_prompt_sets": {
+    "croissant": [
+      "a crescent shaped flaky French croissant with two tapered tips",
+      "a curved butter croissant with a plump middle and thin ends",
+      "a golden croissant, a curved horn of rolled dough with diagonal flaky ridges"
+    ],
+    "painauchocolat": [
+      "a French pain au chocolat, a rectangular chocolate croissant",
+      "a straight oblong pain au chocolat pastry with a shiny golden brown flaky top and squared ends",
+      "a small rectangular French chocolate croissant with dark chocolate peeking from the ends of rolled puff pastry"
+    ],
+    "melonbread": [
+      "a melonpan, a round sweet Japanese bread roll with a pale sugar cookie crust",
+      "a Japanese melon pan bun with a pale yellow dome and a diamond pattern of raised squares",
+      "a round Japanese melon bread with a light golden shell scored in a crisscross grid"
+    ],
+    "pretzel": [
+      "a German soft pretzel, a loop of dark glossy brown bread with a knot in the center",
+      "a baked soft pretzel with twisted arms and a thick rounded bottom sprinkled with salt crystals",
+      "an Oktoberfest pretzel, a shiny brown knotted bread with three openings"
+    ]
+  },
   "clip_prompt_sets": {
     "bagel": [
       "a photo of a plain round bagel with a hole",
