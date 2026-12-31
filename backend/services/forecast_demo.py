@@ -63,8 +63,14 @@ class ForecastDemo:
                    for d in days for p in catalog]
         history = validate_sales(pd.DataFrame(records), catalog)
         features = next_day_features(history, origin)
-        values = predict_bundle(self.bundle, features)
-        return {ids[cid]: int(qty + .5) for cid, qty in zip(features.class_id, values, strict=True)}
+        # Vary only the calendar, keeping each product's actual sales history fixed.
+        # Use the same predictor and rounding for tomorrow and its comparison.
+        scenarios = pd.concat([features.assign(day_of_week=d, is_weekend=int(d >= 5))
+                               for d in range(7)], ignore_index=True)
+        estimates = predict_bundle(self.bundle, scenarios).reshape(7, len(features))
+        return {ids[cid]: dict(quantity=int(estimates[d, i] + .5),
+                               all_days_estimate=round(float(estimates[:, i].mean()), 1))
+                for i, (cid, d) in enumerate(zip(features.class_id, features.day_of_week, strict=True))}
 
     def _predict_week(self, origin, items, class_id):
         import pandas as pd

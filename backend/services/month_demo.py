@@ -43,7 +43,7 @@ def ledger(store, now, start, end):
     return orders
 
 
-def month_demo(store, now, start=None, end=None):
+def month_demo(store, now, start=None, end=None, *, include_daily_hours=False):
     today = now.date()
     first = today - timedelta(days=29)
     start, end = start or first, end or today
@@ -64,7 +64,10 @@ def month_demo(store, now, start=None, end=None):
         entry['order_count'] += 1
         entry['revenue'] += order['total_amount']
         entry['quantity_sold'] += order['total_quantity']
-        hourly[int(stamp[11:13])] += order['total_quantity']
+        hour = int(stamp[11:13])
+        hourly[hour] += order['total_quantity']
+        if include_daily_hours:
+            entry.setdefault('hourly', Counter())[hour] += order['total_quantity']
         for item in order['items']:
             pid, qty = item['product_id'], item['quantity']
             entry['quantities'][pid] += qty
@@ -83,9 +86,32 @@ def month_demo(store, now, start=None, end=None):
                 coverage=dict(first_date=first.isoformat(), last_date=today.isoformat()))
 
 
-def month_forecast(store, now, model):
+def hourly_forecast(days, target, total):
+    """Apportion the final forecast by units sold on the four matching weekdays."""
+    dates = {(target - timedelta(weeks=i)).isoformat() for i in range(1, 5)}
+    weights = Counter()
+    for day in days:
+        if day['date'] in dates:
+            if not day.get('hourly'):
+                return []
+            weights.update(day['hourly'])
+            dates.remove(day['date'])
+    sold = weights.total()
+    if dates or sold <= 0:
+        return []
+
+    # Integer largest remainders keep the sum exact. Earlier hours break ties.
+    parts = {hour: divmod(total * units, sold) for hour, units in weights.items()}
+    extra = total - sum(q for q, _ in parts.values())
+    priority = sorted(parts, key=lambda hour: (-parts[hour][1], hour))
+    round_up = set(priority[:extra])
+    return [dict(hour=h, quantity=parts[h][0] + int(h in round_up)) for h in sorted(parts)]
+
+
+def month_forecast(store, now, model, weather_rows=()):
+    weather_by_class = {row["class_id"]: row for row in weather_rows}
     today = now.date()
-    data = month_demo(store, now)
+    data = month_demo(store, now, include_daily_hours=True)
     days = data['summary']['daily']
     if not days or days[-1]['date'] != today.isoformat():
         # Before opening there are no completed sales yet today.
@@ -99,12 +125,28 @@ def month_forecast(store, now, model):
     for p in products:
         pid = p['id']
         if pid in predictions:
-            expected = predictions[pid]
+            expected = predictions[pid]['quantity']
             method = model.bundle['name']
         else:
             expected = (sum(d['quantities'][pid] for d in peers) + len(peers)//2) // len(peers)
             method = 'weekday_mean'
-        rows.append(dict(product_id=pid, name=p['name'], quantity=expected, revenue=expected*p['price'],
+        before_weather = expected
+        adjustment = weather_by_class.get(p['class_id'])
+        applied = bool(adjustment and adjustment['base'] > 0 and pid in predictions)
+        if applied:
+            # Use the weather model's relative change, not its independent volume.
+            expected = (expected * adjustment['adjusted'] + adjustment['base']//2) // adjustment['base']
+        average = round(totals.get(pid, 0) / len(days), 1)
+        def sales_series(period):
+            return [dict(date=d['date'], quantity=d['quantities'].get(pid, 0)) for d in period]
+
+        evidence = dict(before_weather=before_weather, weather_change=expected-before_weather,
+                        all_days_estimate=predictions.get(pid, {}).get('all_days_estimate'),
+                        recent=sales_series(days[-14:]), weekdays=sales_series(peers))
+        rows.append(dict(product_id=pid, class_id=p['class_id'], name=p['name'], quantity=expected,
+                         revenue=expected*p['price'], evidence=evidence,
+                         average=average, difference=round(expected-average, 1), weather_applied=applied,
                          method=method, total=totals.get(pid, 0)))
     return dict(data_type=data['data_type'], coverage=data['coverage'],
-                target_date=tomorrow.isoformat(), products=rows)
+                target_date=tomorrow.isoformat(), products=rows,
+                hourly=hourly_forecast(days, tomorrow, sum(row['quantity'] for row in rows)))

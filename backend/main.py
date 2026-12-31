@@ -17,7 +17,7 @@ from backend.services.dino_clip_process import DinoClipProcess
 from backend.services.forecast_demo import ForecastDemo
 from backend.services.detection_compare import compare_image, provider_status
 from backend.services.openai_vision import OpenAIVision
-from backend.services.weather_forecast import tomorrow_forecast
+from backend.services.weather_forecast import region_name, region_choices, tomorrow_forecast
 from backend.services.weather_demo import predict_weather_demo
 
 
@@ -209,6 +209,28 @@ def create_app(db_path=None):
     def forecast_month():
         result = month_forecast(store, datetime.now(SEOUL), app.state.forecast_demo)
         return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+
+    @app.get('/api/forecast/regions')
+    def forecast_regions():
+        return region_choices()
+
+    @app.get('/api/forecast/tomorrow')
+    def unified_forecast(region: str | None = Query(None, max_length=10)):
+        now = datetime.now(SEOUL)
+        weather, adjustments, issue, point = None, [], None, None
+        try:
+            point = region_name(region)
+            weather = tomorrow_forecast(now, region_code=region)
+            adjustments = predict_weather_demo(weather)['products']
+        except DomainError as error:
+            if error.status != 503:
+                raise
+            # Never substitute another provider or expose upstream request details.
+            issue = error.code
+        result = month_forecast(store, now, app.state.forecast_demo, adjustments)
+        return JSONResponse(dict(result, weather=weather, weather_issue=issue,
+                                 forecast_region=point, region_code=region),
+                            headers={'Cache-Control': 'no-store'})
 
     @app.get('/api/analytics/summary')
     def summary(start_date: date | None = None, end_date: date | None = None):

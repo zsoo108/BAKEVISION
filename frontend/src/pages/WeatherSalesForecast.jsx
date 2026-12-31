@@ -126,7 +126,7 @@ export default function WeatherSalesForecast() {
         </> : '날씨 정보 없음'}</p>}
         {weather &&
           <p className="muted forecast-weather-source">
-            {weather.region}{weather.default_location && ' (기본 위치)'} · <a href="https://open-meteo.com/">Open-Meteo</a>
+            {weather.region}{weather.default_location && ' (기본 위치)'} · <a href="https://www.data.go.kr/data/15084084/openapi.do">기상청 단기예보</a>
           </p>
         }
         {!forecast && (current ? <div role="alert" className="error">

@@ -61,9 +61,13 @@ def predict_weather_demo(forecast, folder=ARTIFACT):
         manifest, base, weather = load_models(folder)
         day = date.fromisoformat(forecast['date'])
         catalog = manifest['catalog']
+        # Some KMA forecasts give a range (e.g. under 1 mm). Let the model
+        # handle the missing numeric feature instead of making up a daily total.
+        rain = forecast['precipitation_mm']
         frame = pd.DataFrame([features_for(day, p['class_id']) for p in catalog]).assign(
             temperature_c=(forecast['temperature_min_c'] + forecast['temperature_max_c']) / 2,
-            precipitation_mm=forecast['precipitation_mm'], weather_group=weather_group(forecast['weather_code']))
+            precipitation_mm=math.nan if rain is None else rain,
+            weather_group=weather_group(forecast['weather_code']))
         rows = prediction_rows(catalog, base.predict(frame[BASE_FEATURES], num_threads=1),
                                weather.predict(frame[WEATHER_FEATURES], num_threads=1))
     except (FileNotFoundError, ImportError):
