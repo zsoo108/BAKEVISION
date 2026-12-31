@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captureFrame } from './cameraShot.js';
+import { cameraLayout, captureFrame } from './cameraShot.js';
 
 test('capture copies the current raw frame before the stream stops, with no upscaling', async () => {
   for (const [w, h, outW, outH] of [[500, 375, 500, 375], [1080, 1920, 900, 1600]]) {
@@ -29,4 +29,27 @@ test('no usable frame or failed encoding does not produce an upload', async () =
     const canvas = {getContext:()=>({drawImage(){}}), toBlob:done=>done(result)};
     await assert.rejects(captureFrame(video, canvas), /사진을 만들지/);
   }
+});
+
+const row = (id, box) => ({id, detection: {box}});
+
+test('camera spacing advice uses relative box size and never changes the result', () => {
+  const rows = [row(9,[20, 30, 100, 110]),row(4,[104, 35, 184, 115]),row(1,[190, 30, 270, 110])];
+  const original = structuredClone(rows);
+  const hint = {edge:[], close:[9,4]};
+  assert.deepEqual(cameraLayout(rows, 300, 180), hint);
+  assert.deepEqual(cameraLayout(rows.map(r=>row(r.id, r.detection.box.map(x=>x*3))),900,540), hint);
+  assert.deepEqual(rows,original);
+  assert.equal(cameraLayout([rows[0],rows[2]],300,180),null);
+  assert.equal(cameraLayout([rows[0],row(8,[103,113,183,193])],300,210),null);
+});
+
+test('framing hints distinguish the frame edge and nested boxes, and skip invalid rows', () => {
+  const outer = row(2,[2,10,150,130]), inner = row(8,[25,40,120,110]);
+  assert.deepEqual(cameraLayout([outer,inner],300,200),{edge:[2],close:[2,8]});
+  assert.deepEqual(cameraLayout([outer],300,200),{edge:[2],close:[]});
+  assert.equal(cameraLayout([inner],300,200),null);
+  assert.equal(cameraLayout([],300,200),null);
+  assert.equal(cameraLayout([outer],null,200),null);
+  assert.equal(cameraLayout([row(1,[]),row(2,[2,4,NaN,6]),row(3,[8,0,5,6])],300,200),null);
 });

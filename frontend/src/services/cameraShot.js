@@ -17,3 +17,29 @@ export function captureFrame(video, canvas) {
     }, 'image/jpeg', .92);
   });
 }
+
+// Framing hints are advisory. Rectangular detections do not prove the breads touch.
+export function cameraLayout(rows, width, height) {
+  if (![width, height].every(n => Number.isFinite(n) && n > 0)) return null;
+  const edge = [], close = new Set(), valid = [];
+  for (const { detection, id } of rows) {
+    const box = detection.box;
+    if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)) continue;
+    const [left, top, right, bottom] = box;
+    const side = Math.min(right-left, bottom-top);
+    if (side <= 0 || right <= 0 || bottom <= 0 || left >= width || top >= height) continue;
+    if (Math.min(left, top, width-right, height-bottom) <= Math.min(width, height) * .01) {
+      edge.push(id);
+    }
+    for (const other of valid) {
+      const dx = Math.max(0, left-other.right, other.left-right);
+      const dy = Math.max(0, top-other.bottom, other.top-bottom);
+      if (Math.hypot(dx, dy) <= Math.min(side, other.side) * .05) {
+        close.add(other.id);
+        close.add(id);
+      }
+    }
+    valid.push({id, left, top, right, bottom, side});
+  }
+  return edge.length || close.size ? { edge, close: [...close] } : null;
+}

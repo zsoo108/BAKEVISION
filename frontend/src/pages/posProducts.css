@@ -5,6 +5,20 @@
 .pos-detection-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .pos-detection-actions:empty { display: none; }
 .pos-detection-actions button { padding: 5px 9px; font-size: 13px; }
+.camera-retake { display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; }
+.camera-retake button { flex: none; font-size: 13px; padding: 7px 10px; }
+.camera-hint {
+  flex: 1;
+  border-left: 3px solid #cc680d;
+  background: #fff1df;
+  color: #743509;
+  border-radius: 5px;
+  padding: 7px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.camera-hint p { margin: 0; }
 .duplicate-option, .duplicate-guide {
   border-radius: 9px;
   padding: 9px 11px;
