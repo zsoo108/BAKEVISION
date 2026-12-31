@@ -57,10 +57,12 @@ def score(inputs, output):
                 counts['primary'] += rows[i]['class_id'] == target and not rows[i]['needs_review']
                 counts['additional'] += rows[i].get('camera_alternative', {}).get('class_id') == target
         counts['suggestions'] = sum('camera_alternative' in r for r in rows)
+        counts['view_changes'] = sum(r.get('camera_view_changed', False) for r in rows)
         groups[group].update(counts)
         print(name, dict(counts))
     for group, totals in groups.items():
-        print(group, dict(totals))
+        if totals:
+            print(group, dict(totals))
     print('inference seconds (minimum / median / maximum)',
           *(round(n, 1) for n in (min(times), statistics.median(times), max(times))))
 

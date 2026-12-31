@@ -15,6 +15,7 @@ class ApiTests(unittest.TestCase):
     def test_camera_suggestions_are_optional_and_preserve_primary_result(self):
         def runner(image, *, trial=False, camera=False):
             runner.camera_suggestions = [(19, .45), (19, .449), (1, .95), (9, .8), (99, .8)] if camera else None
+            runner.camera_view_changes = {1} if camera and not trial else set()
             return [([1, 1, 12, 12], .19, ('croissant', .31), ('pizzabread', .30))] * 5
 
         products = [
@@ -45,11 +46,30 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(camera['warnings'], [])
         self.assertEqual(camera['detections'][0].pop('camera_alternative'),
                          dict(class_id=19, product_id=20, name='프레첼', probability=.45))
+        self.assertTrue(camera['detections'][1].pop('camera_view_changed'))
+        self.assertNotIn('camera_view_changed', trial['detections'][1])
+        self.assertNotIn('camera_view_changed', plain['detections'][1])
         self.assertEqual(camera['detections'], plain['detections'])
         self.assertTrue(camera['detections'][0]['needs_review'])
         self.assertNotIn('staff_review_required', camera['detections'][0])
         self.assertTrue(trial['detections'][0]['staff_review_required'])
         self.assertEqual(trial['detections'][0]['camera_alternative']['class_id'], 19)
+
+    def test_recovered_closeup_requires_a_strong_class_even_when_the_gap_is_wide(self):
+        png = BytesIO()
+        Image.new('RGB', (960, 720)).save(png, 'PNG')
+        products = [dict(id=2, class_id=1, name='크루아상', price=3500)]
+        model = DinoClip(lambda: lambda image, **kwargs: [
+            (box, .39, ('croissant', score), ('pizzabread', .10)) for box, score in [
+                ([0, 0, 480, 450], .63), ([0, 0, 480, 450], .80), ([0, 0, 180, 150], .63),
+            ]
+        ])
+        camera = model.analyze(png.getvalue(), products, camera=True)
+        self.assertEqual([r['needs_review'] for r in camera['detections']], [True, False, False])
+        self.assertEqual(camera['items'], [])
+        for options in ({}, {'camera': True, 'trial': True}):
+            other = model.analyze(png.getvalue(), products, **options)
+            self.assertFalse(any(r['needs_review'] for r in other['detections']))
 
     def test_camera_without_advisor_keeps_unregistered_result_unpriced(self):
         png = BytesIO()

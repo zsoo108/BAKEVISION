@@ -252,6 +252,26 @@ test('a camera classifier disagreement never changes a label or charges a sugges
   assert.equal(trial.detections[0].classReview,undefined);
 });
 
+test('only changed camera views require approval even at a high margin, with advisor priority', () => {
+  const bread = {product_id: 2, class_id: 1, predicted_class: 'croissant', score_gap: .9, camera_view_changed: true};
+  const preview = applyDuplicateReview(capture([bread]));
+  assert.equal(preview.detections[0].classReview, 'view');
+  assert.equal(summarizeDetection(preview, catalog).total, 0);
+  assert.equal(resolvePhotoProducts(preview, catalog), null);
+  const approved = {...preview, approved: {1: 2}};
+  assert.deepEqual(resolvePhotoProducts(approved, catalog), [{product_id: 2, quantity: 1}]);
+  assert.equal(applyDuplicateReview(approved), approved);
+  assert.equal(resolvePhotoProducts({...approved, review: {1: 9}}, catalog), null);
+  const excluded = {...approved, approved: {1: null}, excluded: {1: true}};
+  assert.deepEqual(resolvePhotoProducts(excluded, catalog), []);
+  assert.equal(resolvePhotoProducts({...excluded, excluded: {1: false}}, catalog), null);
+  const alternative = {...bread, camera_alternative: {product_id: 9, class_id: 8}};
+  assert.equal(applyDuplicateReview(capture([alternative])).detections[0].classReview, 'advisor');
+  assert.equal(applyDuplicateReview(trialPhoto([bread])).detections[0].classReview, undefined);
+  const unchanged = capture([{...bread, camera_view_changed: false}]);
+  assert.equal(applyDuplicateReview(unchanged), unchanged);
+});
+
 test('a precision capture holds both nested boxes and never discards the smaller bread', () => {
   const input = capture([trialBread([0, 0, 20, 20], 19), trialBread([11, 0, 21, 10], 41)]);
   const result = applyDuplicateReview(input);

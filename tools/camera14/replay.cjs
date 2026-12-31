@@ -62,10 +62,11 @@ async function replay({name, truth}) {
       const dialog = page.getByRole('dialog',{name:'인식 결과 검수'});
       await dialog.waitFor();
       assert.equal(await dialog.locator('.detection-review li').count(), detections.length);
-      for (const d of detections.filter(d=>d.camera_alternative)) {
-        const alt = d.camera_alternative;
+      for (const d of detections.filter(d=>d.camera_view_changed || d.camera_alternative)) {
         assert(await btn('상품 확정').isDisabled());
-        assert(await btn('박스 '+d.detection_id+' '+alt.name+' 선택').isVisible());
+        assert(await btn('박스 '+d.detection_id+' 승인').isVisible());
+        const alt = d.camera_alternative;
+        if (alt) assert(await btn('박스 '+d.detection_id+' '+alt.name+' 선택').isVisible());
       }
     } else {
       await page.getByRole('alert').filter({hasText:'빵을 찾지'}).waitFor();

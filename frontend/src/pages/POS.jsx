@@ -716,6 +716,7 @@ function POSContent({products,recognitionModes,trayId,onPayingChange}) {
           {groupLabel && <span className="pos-review-badge">{groupLabel}</span>}
           {d.classReview && pendingApproval && <span className="pos-review-badge">
             {d.classReview==='advisor' ? '품목 확인 · 보조 모델과 다름' :
+              d.classReview==='view' ? '품목 확인 · 촬영 범위에 따라 결과가 다름' :
               d.classReview==='competing' ? '품목 확인 · 다른 후보 있음' : '품목 확인 · 한 개만 인식'}
           </span>}
           {suggestion && suggestion.id!==product?.id && <button className="text review-alternative"

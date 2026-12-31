@@ -24,6 +24,7 @@ TRIAL_CONFIG = {**CONFIG, 'box_threshold': 0.15, 'max_area_ratio': 0.30, 'nms_io
 STAFF_REVIEW_CONFIDENCE = 0.20
 CAMERA_ALTERNATIVE_MIN_PROBABILITY = 0.45
 CAMERA_DETECTOR_SIZE = {'shortest_edge': 640, 'longest_edge': 1067}
+CAMERA_VIEW_THRESHOLD = 0.80
 CLASS_IDS = {name: index for index, name in enumerate((
     'bagel', 'croissant', 'custardcreambread', 'pizzabread', 'redbeanbread',
     'saltbread', 'soboro', 'whitebread', 'chocolatemuffin',
@@ -66,15 +67,45 @@ def filter_detection_boxes(boxes, scores, width, height, nms, counts=None, *, co
     return boxes[keep], scores[keep]
 
 
+def _restore_whole_boxes(boxes, scores, normal, confidence, width, height, area_limit):
+    """Replace a partial view only when a stronger box describes the same single item."""
+    candidates = boxes.clone()
+    candidates[:, 0::2].clamp_(0, width)
+    candidates[:, 1::2].clamp_(0, height)
+    sides = candidates[:, 2:] - candidates[:, :2]
+    area = sides.prod(dim=1)
+    frame = width * height
+    eligible = (sides > 0).all(dim=1) & (area > area_limit * frame) & (area <= 0.40 * frame) & (scores >= 0.30)
+    if not eligible.any():
+        return normal, confidence
+
+    restored, values = normal.clone(), confidence.clone()
+    indices = eligible.nonzero().flatten()
+    for i in indices[scores[indices].argsort(descending=True)]:
+        outer = candidates[i]
+        # Compare against all remaining boxes, including earlier replacements.
+        start = restored[:, :2].maximum(outer[:2])
+        end = restored[:, 2:].minimum(outer[2:])
+        overlap = (end - start).clamp(min=0)
+        covered = overlap.prod(dim=1) / (restored[:, 2:] - restored[:, :2]).prod(dim=1)
+        if (covered > 0.20).sum() != 1:
+            continue
+        idx = covered.argmax()
+        # A fragment must span both dimensions, not just a thin edge or a tiny detail.
+        if covered[idx] >= 0.90 and (overlap[idx] >= sides[i] * 0.40).all() and scores[i] > values[idx]:
+            restored[idx], values[idx] = outer, scores[i]
+    return restored, values
+
+
 def camera_detection_boxes(boxes, scores, width, height, nms, counts, *, config=CONFIG):
-    """Recover a single close-up discarded by the tray area limit, without another DINO pass."""
+    """Recover whole items discarded by the tray area limit, without another DINO pass."""
     normal, confidence = filter_detection_boxes(boxes, scores, width, height, nms, counts, config=config)
 
     def area_ratio(box):
         return float((box[2] - box[0]) * (box[3] - box[1])) / (width * height)
 
     if len(normal) > 1 or (len(normal) and area_ratio(normal[0]) >= 0.05):
-        return normal, confidence
+        return _restore_whole_boxes(boxes, scores, normal, confidence, width, height, config['max_area_ratio'])
     expanded_counts = {}
     large, values = filter_detection_boxes(
         boxes, scores, width, height, nms, expanded_counts, config={**config, 'max_area_ratio': 0.75},
@@ -102,6 +133,17 @@ def clip_relative_scores(image_features, class_vectors, logit_scale):
     return (cosine * logit_scale.exp()).softmax(dim=-1)
 
 
+def _context_crop(image, box):
+    # A square avoids CLIP's center crop cutting off the sides of a wide pastry.
+    left, top, right, bottom = box
+    side = ceil(1.5 * max(right - left, bottom - top))
+    x, y = round((left + right - side) / 2), round((top + bottom - side) / 2)
+    # Bound temporary images even for very wide, high-resolution inputs.
+    edge = min(side, 1024)
+    return image.transform((edge, edge), Image.Transform.EXTENT, (x, y, x + side, y + side),
+                           resample=Image.Resampling.BILINEAR, fillcolor=(128, 128, 128))
+
+
 class DinoClip:
     def __init__(self, runner_factory=None, *, clip_prompt_sets=None, class_ids=None):
         self.runner_factory = runner_factory or self._load
@@ -114,7 +156,7 @@ class DinoClip:
         paths = [os.getenv(key) for key in ('BAKERY_DINO_CHECKPOINT', 'BAKERY_CLIP_CHECKPOINT')]
         if not all(path and Path(path).is_dir() for path in paths):
             raise DomainError(503, 'dino_clip_unavailable', '사진 분석용 로컬 모델 폴더를 먼저 설정하세요.')
-        return LocalRunner(*paths, clip_prompt_sets=self.clip_prompt_sets)
+        return LocalRunner(*paths, clip_prompt_sets=self.clip_prompt_sets, class_ids=self.class_ids)
 
     def analyze(self, content, products, *, trial=False, camera=False):
         try:
@@ -146,6 +188,7 @@ class DinoClip:
                 options['camera'] = True
             predictions = self.runner(image, **options)
             suggestions = getattr(self.runner, 'camera_suggestions', None) if camera else None
+            changed_views = getattr(self.runner, 'camera_view_changes', ()) if camera else ()
             inference_ms = (perf_counter() - started) * 1000
             stage_counts = getattr(self.runner, 'stage_counts', None)
             after = process.memory_info().rss
@@ -172,6 +215,12 @@ class DinoClip:
             product = catalog.get(class_id)
             second_product = catalog.get(self.class_ids.get(second_name))
             staff_review = trial and score < STAFF_REVIEW_CONFIDENCE
+            # A large recovered box can include the plate or wrapper. A wide
+            # margin between two weak guesses is not enough to preselect it.
+            uncertain_closeup = (
+                camera and not trial and first_score < CAMERA_VIEW_THRESHOLD
+                and (box[2] - box[0]) * (box[3] - box[1]) > image.width * image.height * CONFIG['max_area_ratio']
+            )
             detection = dict(
                 detection_id=index, box=box, confidence=score,
                 class_id=class_id if product else None, product_id=product['id'] if product else None,
@@ -180,12 +229,14 @@ class DinoClip:
                 predicted_class=first_name if product else None, clip_relative_score=first_score,
                 second_class=second_name if second_product else None,
                 second_relative_score=second_score if second_product else None,
-                score_gap=gap, needs_review=product is None or (
+                score_gap=gap, needs_review=product is None or uncertain_closeup or (
                     staff_review if trial else gap < CONFIG['score_gap_review_threshold']
                 ),
             )
             if trial:
                 detection['staff_review_required'] = staff_review
+            if index - 1 in changed_views:
+                detection['camera_view_changed'] = True
             if suggestions:
                 other_id, probability = suggestions[index - 1]
                 other = catalog.get(other_id)
@@ -209,7 +260,7 @@ class DinoClip:
 
 class LocalRunner:
     """Transformers 4.50 interface, with experimental postprocessing."""
-    def __init__(self, dino_path, clip_path, *, clip_prompt_sets=None):
+    def __init__(self, dino_path, clip_path, *, clip_prompt_sets=None, class_ids=None):
         import torch
         from torchvision.ops import nms
         from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor, CLIPModel, CLIPProcessor
@@ -228,6 +279,7 @@ class LocalRunner:
         ).eval()
         groups = CONFIG['clip_prompt_sets'] if clip_prompt_sets is None else clip_prompt_sets
         self.classes = list(groups)
+        self.class_ids = CLASS_IDS if class_ids is None else class_ids
         prompts = [prompt for group in groups.values() for prompt in group]
         self.group_sizes = [len(group) for group in groups.values()]
         text = self.clip_processor(text=prompts, padding=True, return_tensors='pt')
@@ -257,6 +309,27 @@ class LocalRunner:
         except Exception:
             return None
 
+    def _check_camera_views(self, image, boxes, relative, start):
+        # A second CLIP pass for uncertain crops only. Keep the local score when
+        # the wider view is ambiguous, unavailable for sale, or agrees.
+        best, labels = relative.max(dim=1)
+        indices = (best < CAMERA_VIEW_THRESHOLD).nonzero().flatten().tolist()
+        if not indices:
+            return
+        crops = [_context_crop(image, boxes[i]) for i in indices]
+        pixels = self.clip_processor(images=crops, return_tensors='pt')
+        features = self.clip.get_image_features(**pixels)
+        context = clip_relative_scores(features, self.camera_class_vectors, self.clip.logit_scale)
+        for i, scores in zip(indices, context, strict=True):
+            value, label = scores.max(dim=0)
+            if (value < CAMERA_VIEW_THRESHOLD or label == labels[i]
+                    or self.class_ids.get(self.classes[label.item()]) not in ACTIVE_CLASSES):
+                continue
+            combined = (relative[i] + scores) / 2
+            if combined.argmax() == label:
+                relative[i] = combined
+                self.camera_view_changes.add(start + i)
+
     def _camera_predictions(self, batches):
         # Reuse CLIP's crop features in detection order. A failed optional model
         # must not shift alternatives to another box or discard the base result.
@@ -284,6 +357,7 @@ class LocalRunner:
         use_camera_profile = camera and not trial and min(image.size) >= CAMERA_DETECTOR_SIZE['shortest_edge']
         resize = {'size': CAMERA_DETECTOR_SIZE} if use_camera_profile else {}
         self.camera_suggestions = None
+        self.camera_view_changes = set()
         batches = []
         with self.torch.inference_mode():
             inputs = self.dino_processor(images=image, text=config['dino_prompt'], return_tensors='pt', **resize)
@@ -308,6 +382,8 @@ class LocalRunner:
                     batches.append(features)
                 vectors = self.camera_class_vectors if use_camera_profile else self.class_vectors
                 relative = clip_relative_scores(features, vectors, self.clip.logit_scale)
+                if use_camera_profile:
+                    self._check_camera_views(image, coords[start:start + 16], relative, start)
                 values, ranks = relative.topk(2, dim=1)
                 for offset, (pair, indices) in enumerate(zip(values.tolist(), ranks.tolist())):
                     idx = start + offset

@@ -7,11 +7,74 @@ from PIL import Image
 from torchvision.ops import nms
 
 from backend.services.dino_clip import (
-    LocalRunner, camera_detection_boxes, clip_class_vectors, clip_relative_scores, filter_detection_boxes,
+    LocalRunner, _context_crop, camera_detection_boxes, clip_class_vectors, clip_relative_scores, filter_detection_boxes,
 )
 
 
 class PostprocessingTests(unittest.TestCase):
+    def test_context_is_square_padded_at_edges_and_bounded_for_wide_frames(self):
+        image = Image.new('RGB', (2000, 800), 'red')
+        crop = _context_crop(image, (0, 0, 100, 40))
+        self.assertEqual(crop.size, (150, 150))
+        self.assertEqual(crop.getpixel((0, 0)), (128, 128, 128))
+        self.assertEqual(crop.getpixel((75, 75)), (255, 0, 0))
+        self.assertEqual(_context_crop(image, (100, 200, 1800, 400)).size, (1024, 1024))
+
+    def test_second_view_only_changes_uncertain_boxes_with_strong_active_evidence(self):
+        runner = LocalRunner.__new__(LocalRunner)
+        runner.classes = ['melonbread', 'croissant', 'inactive']
+        runner.class_ids = dict(melonbread=13, croissant=1, inactive=9)
+        runner.camera_view_changes = set()
+        runner.clip_processor = Mock(return_value={})
+        runner.clip = Mock()
+        runner.camera_class_vectors = torch.eye(3)
+        scores = torch.tensor([[.05, .90, .05], [.05, .65, .30], [.15, .65, .20],
+                               [.05, .65, .30], [.05, .65, .30]])
+        old = scores.clone()
+        context = torch.tensor([[.95, .03, .02], [.60, .30, .10],
+                                [.05, .05, .90], [.05, .90, .05]])
+        with patch('backend.services.dino_clip.clip_relative_scores', return_value=context):
+            runner._check_camera_views(Image.new('RGB', (80, 80)), [[20, 20, 40, 50]] * 5, scores, 16)
+        self.assertEqual(len(runner.clip_processor.call_args.kwargs['images']), 4)
+        self.assertEqual(runner.camera_view_changes, {17})
+        old[1] = (old[1] + context[0]) / 2
+        torch.testing.assert_close(scores, old)
+
+    def test_stronger_whole_box_replaces_a_fragment_without_adding_an_item(self):
+        boxes = torch.tensor([[10., 10., 40., 40.], [65., 10., 95., 40.],
+                              [0., 0., 45., 50.], [1., 1., 46., 51.]])
+        scores = torch.tensor([.35, .30, .39, .48])
+        original = boxes.clone()
+        counts = {}
+        found, values = camera_detection_boxes(boxes, scores, 100, 100, nms, counts)
+        torch.testing.assert_close(found, boxes[[3, 1]])
+        torch.testing.assert_close(values, scores[[3, 1]])
+        torch.testing.assert_close(original, boxes)
+        self.assertEqual(counts['after_relative_area'], 2)
+        # Ordinary photo filtering still drops both oversized proposals.
+        photo, _ = filter_detection_boxes(boxes, scores, 100, 100, nms)
+        torch.testing.assert_close(photo, boxes[:2])
+
+    def test_partial_box_is_not_expanded_into_a_group_or_an_unrelated_item(self):
+        for candidate, score in [
+            ([0., 0., 85., 45.], .50),  # covers the neighbor
+            ([0., 0., 75., 65.], .60),  # too large
+            ([20., 10., 70., 55.], .60),  # misses part of the item
+            ([0., 0., 50., 50.], .30),  # weaker than the original
+        ]:
+            with self.subTest(candidate=candidate):
+                boxes = torch.tensor([[10., 10., 40., 40.], [70., 10., 95., 40.], candidate])
+                scores = torch.tensor([.35, .31, score])
+                found, values = camera_detection_boxes(boxes, scores, 100, 100, nms, {})
+                torch.testing.assert_close(found, boxes[:2])
+                torch.testing.assert_close(values, scores[:2])
+
+    def test_single_fragment_must_span_both_dimensions_of_the_larger_box(self):
+        for width, height, expected in [(25., 25., 1), (15., 45., 0)]:
+            boxes = torch.tensor([[0., 0., width, height], [0., 0., 50., 55.]])
+            found, _ = camera_detection_boxes(boxes, torch.tensor([.25, .4]), 100, 100, nms, {})
+            torch.testing.assert_close(found, boxes[[expected]])
+
     def test_closeup_reuses_only_a_dominant_single_box(self):
         boxes = torch.tensor([[0., 0., 80., 80.], [5., 5., 15., 15.], [60., 60., 75., 75.]])
         scores = torch.tensor([.45, .29, .28])

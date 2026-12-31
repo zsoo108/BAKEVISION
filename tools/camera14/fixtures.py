@@ -44,7 +44,10 @@ def make_clip(dest, name, rows):
     return dict(name=name, truth=truth)
 
 
-def prepare(dest):
+def prepare(dest, *, challenge=False):
+    if challenge:
+        dest.mkdir(parents=True, exist_ok=False)
+        return prepare_trays(dest, [], 'challenge')
     sources = read(SOURCE)["sources"]
     seen = {row["sha256"] for row in sources if row["split"] != "test"}
     first = {}
@@ -61,18 +64,24 @@ def prepare(dest):
     for group in (ids[:4], ids[4:8], ids[8:11], ids[11:]):
         rows = [(first[c], [first[c]["box"]]) for c in group]
         fixtures.append(make_clip(dest, "panel-" + str(group[0]), rows))
+    prepare_trays(dest, fixtures, 'test')
+
+
+def prepare_trays(dest, fixtures, split):
     for row in read(EXTRA)["records"]:
-        if row["split"] != "test":
+        if row["split"] != split:
             continue
         boxes = [[v / size for v, size in zip(box, (row["width"], row["height"]) * 2)]
                  for box in row["boxes"]]
         source = dict(path=row["source"], image_sha256=row["sha256"], class_id=row["class_id"])
         fixtures.append(make_clip(dest, "tray-" + row["id"], [(source, boxes)]))
     (dest / "cases.json").write_text(json.dumps(fixtures, indent=2), encoding="utf8")
-    print(len(fixtures), "camera inputs for", len(first), "classes")
+    print(len(fixtures), "camera inputs for", split)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dest", type=Path)
-    prepare(parser.parse_args().dest)
+    parser.add_argument("--challenge", action="store_true", help="Only the separate muffin and melon bread cases")
+    args = parser.parse_args()
+    prepare(args.dest, challenge=args.challenge)
