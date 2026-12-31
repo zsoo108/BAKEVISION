@@ -48,6 +48,12 @@ experiments/**
 !experiments/**/
 !experiments/**/*.py
 !experiments/**/*.md
+!experiments/dino_luna_20261230/sample.json
+!experiments/dino_luna_20261230/view.html
+!experiments/dino_sam_croissant_20261125/settings.json
+!experiments/slimsam_tray_20261230/view.html
+!experiments/containment_trays_20261230/view.html
+!experiments/bread6_trays_20261231/review.template.html
 !experiments/rtdetr_l_pilot_01/real_tray_comparison_20261126/model_comparison.jpg
 tools/**
 !tools/**/

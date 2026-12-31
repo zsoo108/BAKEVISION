@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BAKEVISION · 여러 장면에서 중복 제거 비교</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f5ef;color:#173832;font:15px/1.55 "Malgun Gothic",sans-serif;word-break:keep-all}
+main{max-width:1150px;margin:auto;padding:22px 30px}
+header,nav,footer,.line{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+header,footer{color:#456760;font-size:13px}
+header{border-bottom:1px solid #c9d4cd;padding-bottom:13px}
+header b{letter-spacing:2px;color:#006450}
+h1{font-size:clamp(22px,3vw,33px);line-height:1.35;letter-spacing:-.04em;margin:19px 0 6px}
+p{margin:6px 0 10px}h2{font-size:17px;letter-spacing:-.03em;margin:0}
+nav{margin:15px 0}select,button{font:inherit;font-size:14px;color:#173832;background:#fff;padding:8px 13px;border-radius:8px;border:1px solid #bacac5;cursor:pointer}
+select{max-width:100%;font-weight:bold}button[aria-pressed=true]{background:#114e45;border-color:#114e45;color:white}
+.grid{display:grid;grid-template-columns:1.4fr 1fr;gap:18px;align-items:start}
+.panel{background:white;border:1px solid #dce2d8;border-radius:16px;padding:17px;min-width:0}
+figure{margin:0}svg{background:#f3f1ec;width:100%;max-height:438px;display:block;border-radius:9px}
+figcaption{color:#456760;font-size:13px;margin-top:12px}figcaption span{margin-right:14px}figcaption span:before{display:inline-block;width:15px;height:10px;content:"";border:2px solid #0d8876;vertical-align:middle;margin-right:5px}
+figcaption .drop:before{border-color:#c14d2b;border-style:dashed}
+figcaption .gt:before{border-color:#646f8e;border-style:dotted}
+table{border-collapse:collapse;width:100%;text-align:right;font-variant-numeric:tabular-nums;margin:12px 0}
+th,td{padding:8px 2px;border-bottom:1px solid #e1e5dc}th{font-size:13px;color:#537169}th:first-child,td:first-child{text-align:left}
+td:last-child{color:#006451;font-weight:bold}
+.badge{color:#07594f;background:#e8f4ef;padding:4px 8px;border-radius:7px;font-size:13px}
+.note{background:#ecf5f2;border-radius:10px;padding:12px 14px;font-size:14px;color:#194a41;margin:15px 0 10px}
+small{font-size:13px;color:#516660}.warning{background:#fff3db;border-left:4px solid #d69935;padding:11px 15px;border-radius:6px;margin:16px 0;color:#644113;font-size:14px}
+footer a{color:inherit}label{cursor:pointer}input{accent-color:#185e52}.stats{font-size:14px;color:#36554f}
+@media(max-width:800px){main{max-width:600px;padding:16px}.grid{grid-template-columns:1fr}.panel{padding:12px}header,footer{font-size:12px}button{font-size:13px;padding:7px 10px}figcaption span{margin-right:8px}select{width:100%}}
+</style>
+<main>
+<header><b>BAKEVISION / LAB</b><span>후보 중복 제거 실험 · 2026.12.30</span></header>
+<h1>빵의 일부를 별도 상품으로 세는 오류가 줄었을까?</h1>
+<p>작은 박스의 90% 이상이 큰 박스에 포함되면 제외했습니다. 보류안에서는 한 박스가 두 개 이상을 제거하면 모두 남겨 검토합니다.</p>
+<p id="summary" class="stats"></p>
+<nav><select id="photos" aria-label="평가 사진"></select><div>
+<button id="before" aria-pressed="true">제거 전</button> <button id="after" aria-pressed="false">90% 제거</button> <button id="guarded" aria-pressed="false">보류안</button>
+</div><label><input id="truth" type="checkbox"> 정답 보기</label></nav>
+<div class="grid">
+<figure class="panel">
+<svg xmlns="http://www.w3.org/2000/svg" id="frame" role="img" aria-label="탐지한 빵의 위치와 제거 대상 박스"></svg>
+<figcaption><span>유지 후보</span><span class="drop">제거 대상</span><span class="gt">정답</span></figcaption>
+</figure>
+<section class="panel" aria-live="polite">
+<div class="line"><h2 id="name"></h2><span class="badge" id="scope"></span></div>
+<table><thead><tr><th>선택한 사진</th><th>전</th><th>90%</th><th>보류안</th></tr></thead><tbody id="rows"></tbody></table>
+<div id="note" class="note"></div>
+<small id="criteria"></small>
+</section>
+</div>
+<div class="warning">주의 · 혼합 사진에서 여러 빵을 감싼 큰 박스가 개별 후보 8개를 제거해 정탐이 8개에서 1개로 줄었습니다. 보류안은 이 사례를 본 뒤 만든 실험 규칙입니다.</div>
+<footer><span id="credit"></span><span>동일 사진·동일 예측에서 비교 · POS 미적용</span></footer>
+</main>
+<script type="application/json" id="payload">__DATA__</script>
+<script>
+const el=id=>document.getElementById(id);
+const {examples,summary,names}=JSON.parse(el('payload').textContent);
+const scopes={full:'운영 품목 전체',target:'지정 품목만',synthetic_empty:'합성 빈 트레이'};
+let mode='before';
+const modes=['before','after','guarded'];
+const put=(parent,tag,attrs)=>{
+ const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
+ for(const k in attrs)node.setAttribute(k,attrs[k]);
+ parent.append(node);return node;
+};
+const group=k=>{const s=summary[k];return scopes[k]+' '+s.photos+'장 · '+modes.map(m=>s[m].fp).join(' → ')+'개'};
+el('summary').textContent='오탐 수 (제거 전 → 90% → 보류안)　'+group('full')+'　 /　'+group('target');
+examples.forEach((e,i)=>el('photos').add(new Option((i+1)+'. '+e.title+' · '+scopes[e.scope],i)));
+function draw(){
+ const scene=examples[Number(el('photos').value)],frame=el('frame'),[w,h]=scene.size;
+ const pending=Object.keys(scene.groups).map(Number).concat(Object.values(scene.groups).flat());
+ const removed=scene.removed.map(r=>r.part).filter(q=>mode!=='guarded'||!pending.includes(q));
+ for(const key of modes)el(key).setAttribute('aria-pressed',String(mode===key));
+ frame.replaceChildren();frame.setAttribute('viewBox','0 0 '+w+' '+h);
+ frame.style.aspectRatio=w+'/'+h;
+ put(frame,'image',{href:scene.image,width:w,height:h});
+ function rect(coords,type){
+  const [x,y,r,b]=coords;
+  for(const [stroke,width] of [['#152d2bb0',4], [{keep:'#36ffbd',drop:'#ff693c',truth:'#f8f9ff'}[type],2.5]]){
+   put(frame,'rect',{x,y,width:r-x,height:b-y,fill:'none',stroke,'stroke-width':width,'vector-effect':'non-scaling-stroke','stroke-dasharray':{keep:'none',drop:'9 5',truth:'3 4'}[type]});
+  }
+ }
+ for(const p of scene.boxes)if(!removed.includes(p.query))rect(p.box,'keep');
+ if(mode==='before')for(const p of scene.boxes)if(removed.includes(p.query))rect(p.box,'drop');
+ if(el('truth').checked)for(const gt of scene.labels)rect(gt.box,'truth');
+ el('name').textContent=scene.title;el('scope').textContent=scopes[scene.scope];
+ el('rows').replaceChildren();
+ for(const [k,label] of [['candidates','전체 후보'],['correct','위치·품목 정탐'],['fp','오탐'],['missed','놓친 정답'],['quantity_error','품목별 수량 오차 합']]){
+  const row=el('rows').insertRow();
+  row.insertCell().textContent=label;
+  for(const t of modes)row.insertCell().textContent=scene[t][k]+(k==='correct'&&scene.active?' / '+scene.active:'');
+ }
+ const gone=scene.boxes.filter(p=>removed.includes(p.query)).map(p=>names[p.class_id]);
+ const held=mode==='guarded'&&pending.length;
+ el('note').textContent=(held?'직원 검토 대상 '+Object.keys(scene.groups).length+'묶음. ':'')+
+   (gone.length?'제거 대상 '+gone.length+'개 · '+gone.join(', ')+'.':'제거할 후보가 없습니다.')+
+   (scene.active?'  '+(mode==='guarded'?'보류안':'90% 제거')+' 적용 시 기존 정탐 중 '+(mode==='guarded'?scene.guarded_lost_correct:scene.lost_correct).length+'개가 빠집니다.':'');
+ el('criteria').textContent=(scene.scope==='target'?'정답이 있는 품목만 채점했습니다. ':scene.scope==='synthetic_empty'?'기존에 만든 빈 트레이 그림입니다. ':'운영 품목만 채점했습니다. ')+
+   '전체 후보에는 비활성 품목도 포함합니다. 수량 오차는 품목별 예측과 정답 차이의 절댓값을 더한 값입니다.';
+ const footer=el('credit');footer.replaceChildren();
+ if(scene.credit){
+   for(const [text,url] of [[scene.credit.author,scene.credit.source_url],[scene.credit.license,scene.credit.license_url]]){
+    const link=document.createElement('a');link.textContent=text;link.href=url;footer.append(link,' · ');
+   }
+   footer.append('이미지에 박스 표시');
+ }else footer.textContent=scene.scope==='synthetic_empty'?'합성 검증 자료 · 촬영 이미지 없음':'로컬 검토 사진 · 외부 공유 제외';
+}
+for(const key of modes)el(key).onclick=()=>{mode=key;draw()};
+el('photos').onchange=draw;el('truth').onchange=draw;draw();
+</script>
+</html>

@@ -1,0 +1,7 @@
+{
+  "cpu_threads": 4,
+  "sam_reference": "nielsr/slimsam-50-uniform",
+  "min_mask_area_px": 256,
+  "min_fraction_inside_prompt": 0.65,
+  "mask_nms_iou": 0.8
+}

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BAKEVISION · 빵의 일부가 두 번 세어지는 문제</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f4ed;color:#173733;font:16px/1.55 "Malgun Gothic",sans-serif;word-break:keep-all}
+main{max-width:1180px;margin:auto;padding:22px 32px}header,nav,footer,.head,.stats{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header,footer{font-size:13px;color:#51685f}header{border-bottom:1px solid #c5cec7;padding-bottom:12px}header b{color:#006451;letter-spacing:2px}
+h1{font-size:clamp(24px,3vw,34px);margin:18px 0 4px;letter-spacing:-.045em;line-height:1.35}
+p{margin:0 0 14px;font-size:15px}button{border-radius:8px;background:white;color:#314b45;font:inherit;font-size:14px;padding:8px 14px;border:1px solid #c8d4cb;cursor:pointer}
+button[aria-pressed=true]{background:#114e45;color:#fff;border-color:#114e45;font-weight:bold}label{font-size:14px;cursor:pointer}input{accent-color:#114e45}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:14px 0}
+article{min-width:0;background:white;padding:16px;border-radius:16px;border:1px solid #dce2d8}
+h2{margin:0;letter-spacing:-.045em;font-size:18px}.head span{color:#47615a;font-size:13px}
+.image{margin:12px 0;position:relative;aspect-ratio:4/3;background:center/cover url("data:image/jpeg;base64,__PHOTO__");border-radius:9px;overflow:hidden}
+.layer{position:absolute;inset:0;mask-mode:luminance;mask-size:100% 100%;opacity:.53}
+.rect{position:absolute;border:2.5px solid;box-shadow:0 0 0 1px #10272799}
+.truth{border:2px dashed white;box-shadow:0 0 0 1px #14292080}
+.stats{text-align:center;gap:0}.stats div{flex:1;border-right:1px solid #dce2d8;font-size:13px;color:#48665d}.stats div:last-child{border:0}
+.stats b{display:block;font-size:21px;color:#142f2b}
+aside{border-left:4px solid #d28c32;border-radius:5px;padding:12px 16px;background:#fff3da;font-size:15px;color:#593513}
+footer{margin-top:13px}a{color:inherit}
+@media(max-width:750px){main{padding:15px}.grid{grid-template-columns:1fr}article{padding:12px}.stats div{font-size:12px}button{font-size:13px;padding:7px 9px}.head span{font-size:12px}h2{font-size:16px}}
+</style>
+<main>
+<header><b>BAKEVISION / LAB</b><span>인스턴스 세그멘테이션 · 2026.12.30</span></header>
+<h1>붙어 있는 빵, 한 조각을 두 번 세지 않으려면?</h1>
+<p>작은 후보의 90% 이상이 큰 후보 안에 들어가면 작은 쪽을 제외했습니다. 같은 사진에서 박스와 마스크를 비교합니다.</p>
+<nav>
+<div><button aria-pressed="false" id="before">중복 제거 전</button> <button aria-pressed="true" id="after">중복 제거 후</button></div>
+<label><input id="truth" type="checkbox"> 크루아상 정답 박스 표시</label>
+</nav>
+<div class="grid" aria-live="polite">
+<article><div class="head"><h2>박스만 사용</h2><span>DINO + CLIP</span></div><div class="image" role="img" aria-label="사각형 후보"></div><div class="stats"></div></article>
+<article><div class="head"><h2>마스크 사용</h2><span>DINO + SlimSAM + CLIP</span></div><div class="image" role="img" aria-label="개별 윤곽 마스크"></div><div class="stats"></div></article>
+</div>
+<aside id="notice"></aside>
+<footer><span>실사 1장 · 정답 박스 IoU 0.5 이상 및 품목 일치 기준 · 픽셀 정확도 미평가</span>
+<span>사진 <a href="https://www.flickr.com/photos/andrewmalone/5408824268">Andrew Malone</a> · <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a> · 박스와 마스크 추가</span></footer>
+</main>
+<script type="application/json" id="payload">__DATA__</script>
+<script>
+const data=JSON.parse(document.getElementById('payload').textContent);
+const [w,h]=data.size;
+const byId=id=>document.getElementById(id);
+let filtered=true;
+function rectangle(parent,xyxy,colour){
+ const [x,y,r,b]=xyxy,div=document.createElement('div');
+ div.className=colour?'rect':'rect truth';
+ Object.assign(div.style,{left:100*x/w+'%',top:100*y/h+'%',width:100*(r-x)/w+'%',height:100*(b-y)/h+'%'});
+ if(colour)div.style.borderColor=colour;
+ parent.append(div);
+}
+function paint(panel,useMasks){
+ const stage=useMasks?(filtered?'mask_parts':'sam'):(filtered?'boxes_only':'dino');
+ const result=data.scores[stage],frame=panel.querySelector('.image'),stats=panel.querySelector('.stats');
+ frame.replaceChildren();stats.replaceChildren();
+ const rows=(useMasks?data.selected:data.prompts).filter(p=>result.queries.includes(p.query));
+ const colors=['#28ffbb','#ff9c29','#81b7ff','#ec76fc','#ffff74','#ff4d42','#7890ff','#b2ff68','#fc64a5'];
+ rows.forEach((p,i)=>{
+   const color=colors[i%colors.length];
+   if(useMasks){
+     const div=document.createElement('div');div.className='layer';
+     Object.assign(div.style,{background:color,maskImage:'url(data:image/png;base64,'+data.masks[p.query]+')'});
+     frame.append(div);
+   }else rectangle(frame,p.box,color);
+ });
+ if(byId('truth').checked)data.truth.forEach(t=>rectangle(frame,t.xyxy));
+ for(const [label,value] of [['전체 후보',rows.length],['크루아상 예측',result.raw],['정탐',result.correct+'/'+data.truth.length],['평가 범위 오탐',result.fp]]){
+   const cell=document.createElement('div'),num=document.createElement('b');
+   num.textContent=value;cell.append(label,num);stats.append(cell);
+ }
+}
+function draw(){
+ byId('before').setAttribute('aria-pressed',String(!filtered));
+ byId('after').setAttribute('aria-pressed',String(filtered));
+ document.querySelectorAll('article').forEach((panel,i)=>paint(panel,i===1));
+ byId('notice').textContent=filtered?
+ '두 방법 모두 크루아상 3개를 찾았습니다. 위쪽의 품목 미확인 페이스트리까지 크루아상으로 세어 실제 예측은 4개입니다. 이 영역은 채점에서 제외했습니다.':
+ '크루아상 3개를 찾아도 일부 조각이 별도 후보로 남습니다. 위쪽 페이스트리를 제외하고도 양쪽에 오탐 3개가 있습니다.';
+}
+byId('before').onclick=()=>{filtered=false;draw()};
+byId('after').onclick=()=>{filtered=true;draw()};
+byId('truth').onchange=draw;draw();
+</script>
+</html>

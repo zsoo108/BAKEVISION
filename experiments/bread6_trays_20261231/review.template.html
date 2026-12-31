@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BAKEVISION · 실사 인식 비교</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f5f0;color:#252d28;font:15px/1.6 "Malgun Gothic",sans-serif}
+main{max-width:1080px;margin:auto;padding:32px 22px}h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,34px);letter-spacing:-1.6px}
+header{display:flex;align-items:center;justify-content:space-between;color:#236554;font-weight:800;font-size:13px;letter-spacing:2px;border-bottom:1px solid #d7dcd1;padding-bottom:12px;margin-bottom:16px}
+nav,.controls,.title{display:flex;align-items:center;flex-wrap:wrap;gap:8px}nav{margin:20px 0 14px}
+button,select{background:white;color:inherit;border:1px solid #d4d8d2;border-radius:9px;padding:8px 12px;font:inherit;cursor:pointer}
+button[aria-pressed=true]{background:#155441;border-color:#155441;color:white}
+.controls{margin-bottom:12px}.controls select{margin-right:auto}label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 285px;gap:16px;align-items:start}
+article,aside{padding:16px;background:white;border:1px solid #e1e4dc;border-radius:15px}
+.title{justify-content:space-between;margin-bottom:12px}h2{font-size:20px}
+.stage{display:grid;place-items:center;background:#202522;border-radius:9px;height:clamp(288px,47vh,490px);overflow:hidden}
+svg{width:100%;height:100%;min-width:0;min-height:0}
+.numbers{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+.numbers div{border-left:3px solid #e2e6dd;padding-left:12px}.numbers b{display:block;font-size:23px;line-height:1.4}
+.numbers span,small,footer,a{font-size:13px;color:#56675c}#note{margin:8px 0;color:#365544}#summary{color:#516558}
+#cases{display:grid;gap:7px}#cases button{display:flex;align-items:center;text-align:left;gap:12px;padding:7px}
+#cases img{width:62px;height:51px;border-radius:5px;object-fit:cover}#cases span{font-size:13px}
+#cases b{display:block;font-size:15px}aside h2{font-size:16px;padding-bottom:10px}footer{margin:16px 0}
+@media(max-width:770px){main{padding:16px 12px}.layout{grid-template-columns:1fr}article,aside{padding:12px}
+#cases{grid-template-columns:repeat(2,1fr)}#cases img{width:42px;height:42px}#cases button{gap:6px}#cases span{font-size:12px}.stage{height:340px}
+.numbers div{padding-left:6px}.numbers span{font-size:12px}}
+</style>
+<main>
+<header><span>BAKEVISION</span><span>2026.12.31</span></header>
+<h1>실사 사진으로 본 빵 인식 결과</h1>
+<p id="summary" aria-live="polite"></p>
+<nav><button id="test">기본 평가 6장</button><button id="challenge">포장·상품 변형 4장</button></nav>
+<div class="layout">
+<article>
+<div class="title"><h2 id="title"></h2><span id="total"></span></div>
+<div class="controls">
+<select id="model" aria-label="모델 선택"><option value="photo">사진 정밀 인식 · DINO + CLIP</option><option value="spaced">추가 학습 · YOLO 14종</option><option value="previous">이전 실험 · YOLO 14종</option><option value="webcam">운영 웹캠 · YOLO 8종</option></select>
+<label><input type="checkbox" id="truth" checked>정답 점선</label>
+<label><input type="checkbox" id="pred" checked>AI 실선</label>
+</div>
+<div class="stage"><svg role="img" id="picture" aria-label="빵 위치와 인식 결과"></svg></div>
+<div class="numbers"><div><span>AI 박스 전체</span><b id="raw"></b></div><div><span>위치 일치</span><b id="located"></b></div><div><span>품목까지 일치</span><b id="correct"></b></div></div>
+<p id="note"></p><small id="credit"></small>
+</article>
+<aside><h2>사진별 품목 일치 수</h2><div id="cases"></div></aside>
+</div>
+<footer>정답은 흰 점선입니다. AI 박스는 품목 일치 시 초록색, 오류 시 빨간색, 검토가 필요하면 노란색으로 표시합니다. 회색은 평가 범위 밖입니다. 위치는 정답과 박스가 IoU 0.50 이상으로 일대일 대응할 때 인정합니다. 품목 일치 수에는 검토 보류와 중복을 포함하지 않습니다. 사진별 품목 일치 수와 결제 수량은 다를 수 있습니다.</footer>
+</main>
+<script>
+const data=/*DATA*/;
+const $=id=>document.getElementById(id);
+let group='test',selected=0;
+const ns='http://www.w3.org/2000/svg';
+function el(name,attrs,text){
+ const node=document.createElementNS(ns,name);
+ for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+ if(text)node.textContent=text;
+ $('picture').appendChild(node);return node;
+}
+function draw(box,color,label,dash=false){
+ const [x,y,r,b]=box;
+ const attrs={x,y,width:r-x,height:b-y,fill:'none',stroke:color,'stroke-width':2};
+ if(dash)attrs['stroke-dasharray']='5 3';
+ el('rect',{...attrs,stroke:'#1119','stroke-width':3.5});el('rect',attrs);
+ if(label)el('text',{x:x+2,y:y+14,fill:color,stroke:'#14241e','stroke-width':3,'paint-order':'stroke','font-size':12,'font-weight':700},label);
+}
+function render(){
+ const model=data.models[$('model').value], rows=model.rows[group], sum=model.summary[group];
+ const pictures=data.photos.filter(p=>p.split===group);
+ const r=rows[selected],photo=pictures.find(p=>p.id===r.id);
+ for(const g of ['test','challenge'])$(g).setAttribute('aria-pressed',g===group);
+ $('summary').textContent='총 '+sum.targets+'개 중 위치 일치 '+sum.located+'개 · 검토 없이 품목까지 일치 '+sum.correct+'개 · 품목별 수량 일치 '+sum.exact_counts+'/'+sum.full+'장';
+ $('title').textContent=r.product;
+ $('total').textContent='정답 '+r.targets+'개';
+ $('picture').replaceChildren();
+ $('picture').setAttribute('viewBox','0 0 '+photo.width+' '+photo.height);
+ el('image',{href:'../../'+photo.source,width:photo.width,height:photo.height});
+ if($('truth').checked)photo.boxes.forEach(box=>draw(box,'white','',true));
+ if($('pred').checked)r.items.forEach((p,i)=>{
+  const skip=r.ignored.includes(i);
+  const color=skip?'#c6cbd3':p.review?'#ffe152':r.accepted.includes(i)?'#57ffe0':'#ff8585';
+  draw(p.box,color,skip?'범위 밖':(data.names[p.class_id]||'미확인')+(p.review?' ?':''));
+ });
+ $('raw').textContent=r.raw;
+ for(const k of ['located','correct'])$(k).textContent=r[k]+' / '+r.targets;
+ $('note').textContent='검토 보류 '+r.review+'개 · 대응하지 않은 박스 '+r.unmatched+'개'+
+   (r.exact_counts===null?' · 중앙 멜론빵만 평가했습니다. 양옆의 잘린 상품은 전체 수량 비교에서 제외했습니다.':' · 품목별 수량 '+(r.exact_counts?'일치':'불일치'));
+ $('credit').replaceChildren();
+ for(const [url,title] of [[photo.source_url,photo.author],[photo.license_url,photo.license]]){
+  let a=document.createElement('a');a.href=url;a.textContent=title;a.target='_blank';a.rel='noopener noreferrer';
+  $('credit').append(a,' · ');
+ }
+ $('credit').append('Wikimedia Commons 미리보기에 박스 표시');
+ $('cases').replaceChildren();
+ rows.forEach((row,index)=>{
+  const p=pictures.find(x=>x.id===row.id);
+  const button=document.createElement('button'),img=new Image(),label=document.createElement('span'),name=document.createElement('b');
+  img.alt='';img.src='../../'+p.source;name.textContent=p.product;
+  button.setAttribute('aria-pressed',index===selected);
+  label.append(name,row.correct+' / '+row.targets+'개');
+  button.append(img,label);button.onclick=()=>{selected=index;render()};$('cases').append(button);
+ });
+}
+for(const g of ['test','challenge'])$(g).onclick=()=>{group=g;selected=0;render()};
+for(const k of ['model','truth','pred'])$(k).onchange=render;
+render();
+</script>
+</html>
